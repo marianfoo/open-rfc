@@ -159,7 +159,10 @@ exported from the package root.
 workaround for a rejected large request. The default `"disabled"` path is the
 public starting point. Use `"enabled"` only when the exact release record and
 target documentation explicitly support streaming for the selected partner;
-otherwise keep it disabled and use compact requests.
+otherwise keep it disabled and use compact requests. With streaming disabled,
+a request over 28,000 application bytes is rejected before anything is sent
+with an `RFCError` whose `key` is `RFC_SERIALIZATION_FAILURE` and whose message
+names that limit.
 
 ### Message server (unsupported preview)
 

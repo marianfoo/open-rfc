@@ -444,10 +444,17 @@ test("disabled default rejects a streamed request before I/O and remains reusabl
       readonly failure?: {
         readonly category?: unknown;
         readonly disposition?: unknown;
+        readonly message?: unknown;
       };
     }).failure;
     assert.equal(failure?.category, RfcFailureCategory.Serialization);
     assert.equal(failure?.disposition, RfcConnectionDisposition.Reusable);
+    // The public error carries only this message: it must say why the request
+    // was refused.
+    assert.match(
+      String(failure?.message),
+      /^RFC request could not be encoded for APPC: CPIC streaming is disabled/,
+    );
     return true;
   });
   assert.equal(peer.regularRequestCount(0), 0);
