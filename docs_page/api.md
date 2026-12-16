@@ -374,10 +374,10 @@ unless metadata says otherwise.
 
 | ABAP family | JavaScript representation |
 |---|---|
-| CHAR | `string`; input is width-checked and space-padded, output trailing padding is trimmed. |
+| CHAR | `string`; input is width-checked and space-padded, output trailing whitespace is removed. |
 | NUMC | Digit-only `string`; input is width-checked and left-zero-padded. |
 | DATE, TIME | Canonical digit strings; an initial ABAP value is `""`. |
-| STRING | `string`. |
+| STRING | `string`. As in `node-rfc`, trailing whitespace (spaces, tabs, line breaks) of the output is removed, so a STRING that ends in a line break comes back without it. The input is sent unchanged. |
 | BYTE, XSTRING | `Uint8Array` / `Buffer`. Inbound xRFC XSTRING accepts canonical Base64 with SAP MIME-style CR/LF wrapping; spaces and other non-canonical text remain invalid. |
 | INT1, INT2, INT4 | `number`. |
 | INT8 | Modern API: `bigint`. Classic API: safe `number` by default, or explicit bigint/string mode. |

@@ -43,7 +43,7 @@
     "sha256": "3ced4556246b40fe4de22316ab1da7b6ae65ea0183a6a1d62e59fe08d293a041"
   },
   "subpathExportManifests": [],
-  "declarationCount": 70,
+  "declarationCount": 71,
   "declarations": [
     {
       "path": "dist/src/client/classic-invocation.d.ts",
@@ -124,6 +124,11 @@
       "path": "dist/src/compat/node-rfc-public-surface.d.ts",
       "bytes": 3698,
       "sha256": "79357728e77e2629196d52c5419b5c77c582228d7def09c079e836f1c2889c30"
+    },
+    {
+      "path": "dist/src/compat/node-rfc-text-output.d.ts",
+      "bytes": 442,
+      "sha256": "1aaad6b9bcf34ada79672a2b9d6024a93a2559ebc3f9e7b953a4ad917369d0a3"
     },
     {
       "path": "dist/src/compat/rfc-client-owner-registry.d.ts",
@@ -396,5 +401,5 @@
       "sha256": "3f7281a9719647b7faeb0c15cd021310eb4ddec4269c379380813dd129db7859"
     }
   ],
-  "aggregateSha256": "99c945ec6dbfb962d7b28dc1bf02fea2c6dcbbf846e1a1e17c4236a23eb6a78c"
+  "aggregateSha256": "206b00824be180ce2a8c7180b19796a13249fbc8a27d3e5b04e6914c81e77aa7"
 }

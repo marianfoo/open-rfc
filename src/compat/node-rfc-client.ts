@@ -56,6 +56,10 @@ import {
   snapshotLiveRecursiveSerializerPolicy,
   type LiveRecursiveSerializerPolicy,
 } from "../values/recursive-serializer-classification.js";
+import {
+  markConvertedOutput,
+  trimNodeRfcTextOutput,
+} from "./node-rfc-text-output.js";
 import { snapshotRfcValue } from "../values/rfc-value-snapshot.js";
 import {
   languageSapToIso,
@@ -1249,7 +1253,9 @@ export class Client {
             parameters: input,
             notRequested,
             int8Mode: this.#clientOptions?.int8Mode ?? "number",
-            bcd: snapshotClassicBcdMode(this.#clientOptions?.bcd),
+            bcd: markConvertedOutput(
+              snapshotClassicBcdMode(this.#clientOptions?.bcd),
+            ),
           }),
           controller.signal,
         );
@@ -1260,7 +1266,7 @@ export class Client {
             return this.#replaceFatalLease(owner, lease, error);
           }
         }
-        return result;
+        return trimNodeRfcTextOutput(result);
       } catch (error) {
         if (error instanceof ClassicBcdConversionError) {
           const conversionFailure = invocationError(error);
