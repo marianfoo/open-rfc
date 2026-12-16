@@ -938,6 +938,8 @@ test("invokeClassicWithMetadata snapshots input and activation state at the sess
       ...metadata.parameters[0]!,
       parameterClass: "C",
       parameterName: "OPTIONAL_CHANGING",
+      // A declared default keeps the omitted parameter out of the request.
+      defaultValue: "SPACE",
     })]),
   });
   let ownKeysCalls = 0;
@@ -1025,7 +1027,7 @@ test("invokeClassic retains nested input while structure metadata is pending", a
         offset: 0,
         internalLength: 1,
         decimals: 0,
-        defaultValue: "",
+        defaultValue: "SPACE",
         parameterText: "",
         optional: true,
       }),

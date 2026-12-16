@@ -242,7 +242,12 @@ function activeInputValue(
   }
   // Optional inputs retain their backend defaults until supplied or explicitly
   // activated. TABLES output is requested independently of its input value.
-  if (parameter.optional && !activated.has(parameter.parameterName)) {
+  // As in the NW RFC SDK, a CHANGING parameter is left out only when it has a
+  // declared default; otherwise its initial value is sent and it is requested.
+  const omitted = parameter.parameterClass === "C"
+    ? parameter.defaultValue !== ""
+    : parameter.optional;
+  if (omitted && !activated.has(parameter.parameterName)) {
     return Object.freeze({ present: false });
   }
   return Object.freeze({
@@ -1194,6 +1199,14 @@ export function captureClassicRfcInvocation(
       throw new Error(`export parameter ${name} cannot be supplied as input`);
     }
   }
+  // As in node-rfc, a supplied IMPORTING or CHANGING value keeps the parameter
+  // active. Suppressing it would silently drop the caller's input.
+  const effectiveNotRequested = new Set(notRequested);
+  for (const name of inputNames) {
+    if (parameters.get(name)?.parameterClass !== "T") {
+      effectiveNotRequested.delete(name);
+    }
+  }
   const capturedInput = Object.create(null) as Record<string, unknown>;
   for (const name of inputNames) {
     Object.defineProperty(capturedInput, name, {
@@ -1211,7 +1224,7 @@ export function captureClassicRfcInvocation(
   return Object.freeze({
     input: inputSnapshot,
     options: Object.freeze({
-      notRequested,
+      notRequested: effectiveNotRequested,
       activated,
       deactivated,
       ...(maxApplicationDataLength === undefined
@@ -1271,8 +1284,13 @@ export function classifyClassicInvocationMetadataNeeds(
     if (!active) {
       if (
         parameter.exid === "u" &&
-        deactivated.has(parameter.parameterName) &&
-        (parameter.parameterClass === "E" || parameter.parameterClass === "C")
+        (
+          parameter.parameterClass === "C" ||
+          (
+            deactivated.has(parameter.parameterName) &&
+            parameter.parameterClass === "E"
+          )
+        )
       ) {
         containerParameters.add(parameter.parameterName);
       }
@@ -2064,11 +2082,15 @@ function decodeClassicRfcInvocationResultWithOwnership(
           ) ||
           (
             parameter.exid === "u" &&
-            deactivated.has(parameter.parameterName) &&
             (
-              parameter.parameterClass === "E" ||
               parameter.parameterClass === "C" ||
-              parameter.parameterClass === "T"
+              (
+                deactivated.has(parameter.parameterName) &&
+                (
+                  parameter.parameterClass === "E" ||
+                  parameter.parameterClass === "T"
+                )
+              )
             )
           )
         ),
@@ -2098,12 +2120,8 @@ function decodeClassicRfcInvocationResultWithOwnership(
   const returnedNames = new Set<string>();
   for (const parameter of invocationMetadata.parameters) {
     if (
-      deactivated.has(parameter.parameterName) &&
-      (
-        parameter.parameterClass === "E" ||
-        parameter.parameterClass === "C" ||
-        parameter.parameterClass === "T"
-      )
+      parameter.parameterClass !== "I" &&
+      !requestedOutputs.has(parameter.parameterName)
     ) {
       defineClassicRfcOutput(
         output,
