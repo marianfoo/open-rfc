@@ -232,8 +232,8 @@
     },
     {
       "path": "dist/src/protocol/appc.d.ts",
-      "bytes": 14682,
-      "sha256": "894e588130ae4b86612586d55679f2e8c7399bcdf8e41a13465277cabc99484f"
+      "bytes": 14683,
+      "sha256": "2bb0f1c7b21dc7bcaeb6e5c9589f654d7675cdb1bd9e2263b90fb4a5f6bae20e"
     },
     {
       "path": "dist/src/protocol/bytes.d.ts",
@@ -396,5 +396,5 @@
       "sha256": "3f7281a9719647b7faeb0c15cd021310eb4ddec4269c379380813dd129db7859"
     }
   ],
-  "aggregateSha256": "99c945ec6dbfb962d7b28dc1bf02fea2c6dcbbf846e1a1e17c4236a23eb6a78c"
+  "aggregateSha256": "b342b33cf7ca04e71c00a251e56fc0c4ab706ff23c23996ca519031313d3bfe6"
 }

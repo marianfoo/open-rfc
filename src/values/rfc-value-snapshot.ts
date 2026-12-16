@@ -1,5 +1,6 @@
 import { types as nodeUtilTypes } from "node:util";
 
+import { DEFAULT_MAX_APPC_OUTGOING_MESSAGE_LENGTH } from "../protocol/appc.js";
 import {
   intrinsicUint8ArrayByteLength,
   snapshotUint8Array,
@@ -9,9 +10,10 @@ const MAX_RFC_VALUE_DEPTH = 64;
 const MAX_RFC_VALUE_NODES = 1_000_000;
 const MAX_RFC_ARRAY_LENGTH = 100_000;
 // A value snapshot also accounts for JavaScript containers and property names,
-// so it needs bounded headroom above the 1.4 MB encoded CPIC envelope. The
+// so it needs bounded headroom above the encoded CPIC request limit. The
 // encoder still enforces the smaller wire limit before allocating value buffers.
-const MAX_RFC_VALUE_RETAINED_BYTES = 2 * 1_400_000;
+const MAX_RFC_VALUE_RETAINED_BYTES =
+  2 * DEFAULT_MAX_APPC_OUTGOING_MESSAGE_LENGTH;
 const utf8ByteLength = Buffer.byteLength.bind(Buffer);
 
 interface SnapshotState {

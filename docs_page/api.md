@@ -161,6 +161,10 @@ public starting point. Use `"enabled"` only when the exact release record and
 target documentation explicitly support streaming for the selected partner;
 otherwise keep it disabled and use compact requests.
 
+With streaming enabled, one request can carry up to 256 MiB of application data,
+the same as one reply. This is a client-side memory bound; larger requests are
+rejected before anything is sent.
+
 ### Message server (unsupported preview)
 
 | Field | Requirement and behavior |
