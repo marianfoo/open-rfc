@@ -391,6 +391,26 @@ test("decodes SAP MIME-wrapped XSTRING cells without accepting spaces", () => {
   );
 });
 
+test("decodes a multi-megabyte XSTRING cell", () => {
+  const payload = Buffer.alloc(16_000_001, 0xa7);
+  const decoded = decodeClassicXrfcBase64(
+    payload.toString("base64"),
+    "ROW.XSTR",
+    payload.length,
+  );
+  assert.equal(decoded.equals(payload), true);
+});
+
+test("rejects malformed base64 alphabet, padding and length", () => {
+  for (const value of ["A", "AAA", "====", "A===", "AA=A", "=AAA", "AA==AAAA", "AA-_", "AB=="]) {
+    assert.throws(
+      () => decodeClassicXrfcBase64(value, "ROW.XSTR", 1_024),
+      /non-canonical base64/u,
+      value,
+    );
+  }
+});
+
 test("snapshots each row cell once and owns XSTRING bytes", () => {
   const bytes = Buffer.from("aabbcc", "hex");
   let reads = 0;
