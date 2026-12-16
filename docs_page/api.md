@@ -381,7 +381,7 @@ unless metadata says otherwise.
 | BYTE, XSTRING | `Uint8Array` / `Buffer`. Inbound xRFC XSTRING accepts canonical Base64 with SAP MIME-style CR/LF wrapping; spaces and other non-canonical text remain invalid. |
 | INT1, INT2, INT4 | `number`. |
 | INT8 | Modern API: `bigint`. Classic API: safe `number` by default, or explicit bigint/string mode. |
-| BCD/PACKED, DECF16/34 | Precision-preserving decimal `string` by default; classic callers may select number or a converter. |
+| BCD/PACKED, DECF16/34 | Precision-preserving decimal `string` by default; classic callers may select number or a converter. As in `node-rfc`, `Client` returns a zero in a BCD/PACKED field without decimals as `""`, also to the converter. |
 | Structures and tables | Plain data objects and arrays validated against bounded metadata. |
 
 ## Errors and connection disposition

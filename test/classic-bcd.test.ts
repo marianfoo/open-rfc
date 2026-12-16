@@ -3,9 +3,13 @@ import test from "node:test";
 
 import {
   ClassicBcdConversionError,
+  nodeRfcBcdMode,
   projectClassicBcdOutput,
+  projectClassicPackedOutput,
   snapshotClassicBcdMode,
 } from "../src/values/classic-bcd.js";
+import { decodeClassicStructure } from "../src/values/classic-structure.js";
+import { encodeDecimalFloat16 } from "../src/values/decimal-float.js";
 
 test("snapshots the archived node-rfc BCD output modes exactly", () => {
   const converter = (value: string) => ({ decimal: value });
@@ -63,4 +67,46 @@ test("wraps converter exceptions without copying the decimal value into diagnost
   assert.equal((caught as ClassicBcdConversionError).cause, original);
   assert.equal((caught as ClassicBcdConversionError).path, "RESULT.NESTED_AMOUNT");
   assert.equal((caught as Error).message.includes(secretValue), false);
+});
+
+test("returns a packed zero without decimals as node-rfc does, only on request", () => {
+  const converter = (value: string) => `<${value}>`;
+  const text = nodeRfcBcdMode("string");
+  const converted = nodeRfcBcdMode(converter);
+
+  assert.equal(projectClassicPackedOutput("0", text), "");
+  assert.equal(projectClassicPackedOutput("0", converted), "<>");
+  assert.equal(projectClassicPackedOutput("0", nodeRfcBcdMode("number")), 0);
+  for (const value of ["0.00", "10", "-1"]) {
+    assert.equal(projectClassicPackedOutput(value, text), value);
+    assert.equal(projectClassicPackedOutput(value, converted), `<${value}>`);
+  }
+  // DECF16 and DECF34 keep their zero, and so do callers without this mode.
+  assert.equal(projectClassicBcdOutput("0", text), "0");
+  assert.equal(projectClassicPackedOutput("0", "string"), "0");
+  assert.equal(projectClassicPackedOutput("0", converter), "<0>");
+});
+
+test("decodes packed and DECF zeros of one structure in their own form", () => {
+  const field = { tableName: "Z_NUM", decimals: 0 };
+  const definition = {
+    name: "Z_NUM",
+    byteLength: 16,
+    fields: [
+      { ...field, fieldName: "P0", position: 1, offset: 0, internalLength: 2, exid: "P" },
+      { ...field, fieldName: "P2", position: 2, offset: 2, internalLength: 3, decimals: 2, exid: "P" },
+      { ...field, fieldName: "D16", position: 3, offset: 8, internalLength: 8, exid: "a" },
+    ],
+  };
+  const bytes = Buffer.alloc(16);
+  bytes.set(Buffer.from("000c00000c", "hex"));
+  bytes.set(encodeDecimalFloat16("0"), 8);
+  assert.deepEqual(
+    decodeClassicStructure(definition, bytes, { bcd: nodeRfcBcdMode("string") }),
+    { P0: "", P2: "0.00", D16: "0" },
+  );
+  assert.deepEqual(
+    decodeClassicStructure(definition, bytes),
+    { P0: "0", P2: "0.00", D16: "0" },
+  );
 });

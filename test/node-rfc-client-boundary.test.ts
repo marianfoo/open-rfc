@@ -625,7 +625,14 @@ test("archived clients forward BCD modes and preserve a consumed connection on c
     try {
       await client.open() as Client;
       await client.call("RFC_PING", {});
-      assert.equal(capturedMode, bcd ?? "string");
+      if (bcd === "number") {
+        assert.equal(capturedMode, "number");
+      } else {
+        assert.deepEqual(
+          (capturedMode as (value: string) => unknown)("1.50"),
+          bcd === converter ? { decimal: "1.50" } : "1.50",
+        );
+      }
       await client.close() as void;
     } finally {
       restore();

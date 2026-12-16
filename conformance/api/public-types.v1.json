@@ -337,8 +337,8 @@
     },
     {
       "path": "dist/src/values/classic-bcd.d.ts",
-      "bytes": 1176,
-      "sha256": "cd266ce6272bb1be374625fbb4a42ae7e0cf61e95bfeb355ee75b95ee5a3b49b"
+      "bytes": 1647,
+      "sha256": "1d17d25fcd07bc44a50319d40a82c9a1eb2103e8d40c8d334394d568d7bf1bff"
     },
     {
       "path": "dist/src/values/classic-int8.d.ts",
@@ -396,5 +396,5 @@
       "sha256": "3f7281a9719647b7faeb0c15cd021310eb4ddec4269c379380813dd129db7859"
     }
   ],
-  "aggregateSha256": "99c945ec6dbfb962d7b28dc1bf02fea2c6dcbbf846e1a1e17c4236a23eb6a78c"
+  "aggregateSha256": "16c62c4ae14fee0d74766b7e2578a04422382e5d9a85472b354a12a3194a8244"
 }

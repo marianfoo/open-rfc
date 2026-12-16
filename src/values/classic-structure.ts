@@ -37,6 +37,7 @@ import {
 } from "./decimal-float.js";
 import {
   projectClassicBcdOutput,
+  projectClassicPackedOutput,
   snapshotClassicBcdMode,
   type ClassicBcdMode,
 } from "./classic-bcd.js";
@@ -517,7 +518,7 @@ function readValue(
         fieldPath,
       );
     case "P":
-      return projectClassicBcdOutput(
+      return projectClassicPackedOutput(
         decodePackedDecimal(value, field.decimals, fieldPath),
         bcd,
         fieldPath,

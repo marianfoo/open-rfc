@@ -16,7 +16,7 @@ import {
   validateClassicStructureCodec,
 } from "./classic-structure.js";
 import {
-  projectClassicBcdOutput,
+  projectClassicPackedOutput,
   snapshotClassicBcdMode,
   type ClassicBcdMode,
 } from "./classic-bcd.js";
@@ -867,7 +867,7 @@ function decodeCell(
       return decoded;
     }
     case "P":
-      return projectClassicBcdOutput(
+      return projectClassicPackedOutput(
         decodePackedDecimal(
           encodePackedDecimal(
             value,
