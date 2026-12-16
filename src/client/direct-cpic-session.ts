@@ -119,6 +119,9 @@ import {
   ClassicBcdConversionError,
   snapshotClassicBcdMode,
 } from "../values/classic-bcd.js";
+import {
+  snapshotInvalidPackedMode,
+} from "../values/packed-decimal.js";
 import { resolveRecursiveXrfcParameterFromIndex } from
   "../values/recursive-xrfc.js";
 import {
@@ -390,6 +393,7 @@ function snapshotDirectClassicCaller(
   );
   const int8Mode = snapshotClassicInt8Mode(options.int8Mode);
   const bcd = snapshotClassicBcdMode(options.bcd);
+  const invalidPacked = snapshotInvalidPackedMode(options.invalidPacked);
   return Object.freeze({
     input: snapshotDirectClassicInput(input),
     options: Object.freeze({
@@ -399,6 +403,7 @@ function snapshotDirectClassicCaller(
       maxApplicationDataLength: maximumApplicationDataLength,
       int8Mode,
       bcd,
+      invalidPacked,
     }),
   });
 }
@@ -1376,6 +1381,7 @@ export class DirectCpicSession {
         classicMaximumApplicationDataLength(options);
       const int8Mode = snapshotClassicInt8Mode(options.int8Mode);
       const bcd = snapshotClassicBcdMode(options.bcd);
+      const invalidPacked = snapshotInvalidPackedMode(options.invalidPacked);
       invocation = captureClassicRfcInvocation(
         metadata,
         input,
@@ -1386,6 +1392,7 @@ export class DirectCpicSession {
           maxApplicationDataLength: maximumApplicationDataLength,
           int8Mode,
           bcd,
+          invalidPacked,
         },
       );
       if (recursiveMetadata !== undefined) {

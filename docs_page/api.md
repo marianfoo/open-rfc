@@ -67,6 +67,7 @@ return them from a diagnostics endpoint.
 | `callOptions.timeout` | Per-call timeout in **seconds**; overrides the client default. Its clock includes time waiting behind an earlier serialized client operation. |
 | `callOptions.notRequested` | Unique non-empty output parameter names that SAP should not return. This changes backend `IS REQUESTED` behavior; it is not only local filtering. |
 | `clientOptions.bcd` | BCD/DECF output projection: `"string"` (default), `"number"`, or a converter function receiving canonical decimal text. |
+| `clientOptions.invalidPacked` | What to do with a BCD/PACKED value whose bytes are not a packed number: `"error"` (default) fails the call, `"raw"` returns the bytes as text, such as `"hex:0000F0707A45687F000090"`. That text does not go through `clientOptions.bcd` and cannot be sent back. Values in nested tables and structures (xRFC) are not covered. |
 | `clientOptions.int8Mode` | INT8 output projection: `"number"` (compatibility default), `"bigint"`, or `"string"`. Unsafe number values are rejected. |
 | `clientOptions.stateless` | When `true`, reset server context after each call before reusing the session. |
 | `clientOptions.logLevel` | Accepted non-negative compatibility log level. |

@@ -16,6 +16,9 @@ import {
   decodePackedDecimal,
   encodePackedDecimal,
   type PackedDecimalInput,
+  rawInvalidPacked,
+  snapshotInvalidPackedMode,
+  type InvalidPackedMode,
 } from "./packed-decimal.js";
 import {
   classicDatePublicText,
@@ -56,6 +59,8 @@ export interface ClassicStructureCodecOptions {
   readonly int8Mode?: ClassicInt8Mode;
   /** JavaScript projection for ABAP BCD and DECF16/DECF34 outputs. */
   readonly bcd?: ClassicBcdMode;
+  /** Return packed fields with invalid digits or sign as `hex:` text. */
+  readonly invalidPacked?: InvalidPackedMode;
 }
 
 const MAX_CLASSIC_STRUCTURE_FIELDS = 100_000;
@@ -465,6 +470,7 @@ function readValue(
   field: RfcStructureField,
   int8Mode: ClassicInt8Mode,
   bcd: ClassicBcdMode,
+  invalidPacked: InvalidPackedMode,
 ): unknown {
   const fieldPath = path(definition, field);
   const value = source.subarray(field.offset, field.offset + field.internalLength);
@@ -517,7 +523,9 @@ function readValue(
         fieldPath,
       );
     case "P":
-      return projectClassicBcdOutput(
+      return (
+        invalidPacked === "raw" ? rawInvalidPacked(value) : undefined
+      ) ?? projectClassicBcdOutput(
         decodePackedDecimal(value, field.decimals, fieldPath),
         bcd,
         fieldPath,
@@ -550,6 +558,7 @@ export function encodeClassicStructure(
   }
   const int8Mode = snapshotClassicInt8Mode(options.int8Mode);
   snapshotClassicBcdMode(options.bcd);
+  snapshotInvalidPackedMode(options.invalidPacked);
   const normalized = validateClassicStructureCodec(definition);
   assertFixedStructure(normalized);
   const fields = new Map(
@@ -605,6 +614,7 @@ export function decodeClassicStructure(
   }
   const int8Mode = snapshotClassicInt8Mode(options.int8Mode);
   const bcd = snapshotClassicBcdMode(options.bcd);
+  const invalidPacked = snapshotInvalidPackedMode(options.invalidPacked);
   const normalized = validateClassicStructureCodec(definition);
   assertFixedStructure(normalized);
   if (!(value instanceof Uint8Array)) {
@@ -627,6 +637,7 @@ export function decodeClassicStructure(
         field,
         int8Mode,
         bcd,
+        invalidPacked,
       ),
       enumerable: true,
       configurable: true,
