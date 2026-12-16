@@ -11,6 +11,8 @@ import {
   type CpicField,
 } from "../protocol/cpic.js";
 
+import { mergeInOutParameter } from "./in-out-parameter.js";
+
 const FUNCTION_INTERFACE_OUTPUTS = [
   "REMOTE_BASXML_SUPPORTED",
   "REMOTE_CALL",
@@ -93,9 +95,27 @@ export function decodeRfcFunctionInterfaceResult(
   }
 
   const rows = params.rows.map((row) => decodeRfcFunintRow(row));
-  const parameters = rows
-    .filter((parameter) => parameter.parameterClass !== "X")
-    .map((parameter) => Object.freeze(parameter));
+  const parameters: RfcFunintParameter[] = [];
+  const positions = new Map<string, number>();
+  for (const parameter of rows) {
+    if (parameter.parameterClass === "X") continue;
+    const position = positions.get(parameter.parameterName);
+    const merged = position === undefined
+      ? undefined
+      : mergeInOutParameter(parameters[position]!, parameter, [
+          "exid",
+          "tableName",
+          "fieldName",
+          "internalLength",
+          "decimals",
+        ]);
+    if (merged !== undefined) {
+      parameters[position!] = merged;
+      continue;
+    }
+    positions.set(parameter.parameterName, parameters.length);
+    parameters.push(Object.freeze(parameter));
+  }
   const exceptions = rows
     .filter((parameter) => parameter.parameterClass === "X")
     .map((parameter) => parameter.parameterName);

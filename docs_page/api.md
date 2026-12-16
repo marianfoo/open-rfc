@@ -86,6 +86,11 @@ exact release support record explicitly supports your
 graph, omit the option. Such calls proceed without a policy only when function
 metadata explicitly excludes basXML and the value graph is supported.
 
+A function can declare an IMPORTING and an EXPORTING parameter with the same name
+and type. As with the NW RFC SDK, this is one in/out parameter: pass the input
+and read the output under the same name. If you omit an optional input, the output
+is still returned. `notRequested` has no effect on it when you supply an input.
+
 Optional TABLES outputs are requested even when their inputs are omitted,
 which can require additional recursive metadata authorization. For TABLES
 parameters described by a table type (`EXID h`), supplied, mandatory, or

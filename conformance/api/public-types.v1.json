@@ -43,7 +43,7 @@
     "sha256": "3ced4556246b40fe4de22316ab1da7b6ae65ea0183a6a1d62e59fe08d293a041"
   },
   "subpathExportManifests": [],
-  "declarationCount": 70,
+  "declarationCount": 71,
   "declarations": [
     {
       "path": "dist/src/client/classic-invocation.d.ts",
@@ -196,6 +196,11 @@
       "sha256": "83218dcc76449f6728bc1b21eb1951702abe10c95adc3365d34acbb2e0516557"
     },
     {
+      "path": "dist/src/metadata/in-out-parameter.d.ts",
+      "bytes": 856,
+      "sha256": "bd17be73e8c937165fe276264328fcc7e2f546b9f303f7ee936d23cb13eddde6"
+    },
+    {
       "path": "dist/src/metadata/recursive-metadata.d.ts",
       "bytes": 3845,
       "sha256": "9ccb71a6871a1b81601f4e4e75e460f40f57d0dd0dc3b805c61bebe9c8f4223b"
@@ -242,8 +247,8 @@
     },
     {
       "path": "dist/src/protocol/classic-rfc.d.ts",
-      "bytes": 4669,
-      "sha256": "bc5e42275a190382860ae1bd611e16ab961cc70f7443fce570896f0b0f6a7815"
+      "bytes": 4789,
+      "sha256": "cd9153a8cdc3617c89c9459b244fa1e94c3e57661a883809468b29c5e8933ff9"
     },
     {
       "path": "dist/src/protocol/cpic.d.ts",
@@ -396,5 +401,5 @@
       "sha256": "3f7281a9719647b7faeb0c15cd021310eb4ddec4269c379380813dd129db7859"
     }
   ],
-  "aggregateSha256": "99c945ec6dbfb962d7b28dc1bf02fea2c6dcbbf846e1a1e17c4236a23eb6a78c"
+  "aggregateSha256": "ae30211429c1d1f294f563556b4a3781a09f50d10f31883ab3448950961c5975"
 }
