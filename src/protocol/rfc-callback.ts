@@ -27,6 +27,24 @@ import { decodeRecursiveXrfcParameterName } from "../values/recursive-xrfc.js";
 
 export const DEFAULT_MAX_RFC_CALLBACKS_PER_CALL = 64;
 
+/** Unnamed control sent with callbacks; its meaning is not established. */
+const CALLBACK_UNRESOLVED_0133 = 0x0133;
+const CALLBACK_SESSION_CONTROL_MAX_LENGTH = 4096;
+
+function isCallbackSessionControl(field: CpicField): boolean {
+  const byteLength = field.value.byteLength;
+  switch (field.tag) {
+    case CpicTag.LogonMarker:
+      return byteLength === 0;
+    case CpicTag.Session:
+      return byteLength === 16;
+    case CpicTag.Unresolved0420:
+      return byteLength === 4;
+    default:
+      return byteLength <= CALLBACK_SESSION_CONTROL_MAX_LENGTH;
+  }
+}
+
 export interface RfcCallbackNamedValue {
   readonly name: string;
   readonly value: Buffer;
@@ -347,12 +365,15 @@ export function decodeCpicRfcCallbackRequest(
     for (let index = 0; index < decoded.fields.length; index += 1) {
       const field = decoded.fields[index]!;
       switch (field.tag) {
-        case CpicTag.Kernel:
-          if (kernelRelease.length !== 0) {
-            throw new Error("callback CUT request repeats its kernel release");
+        case CpicTag.Kernel: {
+          // Release 758 sends its release twice, before and after the name.
+          const release = decodeCallbackName(field.value, "callback kernel release", 16);
+          if (kernelRelease.length !== 0 && release !== kernelRelease) {
+            throw new Error("callback CUT request changes its kernel release");
           }
-          kernelRelease = decodeCallbackName(field.value, "callback kernel release", 16);
+          kernelRelease = release;
           break;
+        }
         case CpicTag.Function:
           if (functionName !== undefined) {
             throw new Error("callback CUT request repeats its function name");
@@ -362,6 +383,19 @@ export function decodeCpicRfcCallbackRequest(
         case CpicTag.CallContext:
           if (field.value.byteLength !== 0) {
             throw new Error("callback call-context control must be empty");
+          }
+          break;
+        // Session controls observed on callbacks from live partners.
+        // They carry no parameter data; only their shape is checked.
+        case CpicTag.Program:
+        case CpicTag.LogonMarker:
+        case CpicTag.Session:
+        case CALLBACK_UNRESOLVED_0133:
+        case CpicTag.Unresolved0420:
+          if (!isCallbackSessionControl(field)) {
+            throw new Error(
+              `callback session control 0x${field.tag.toString(16).padStart(4, "0")} is malformed`,
+            );
           }
           break;
         case CpicTag.RequestedOutput: {

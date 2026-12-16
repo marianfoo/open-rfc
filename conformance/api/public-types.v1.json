@@ -62,8 +62,8 @@
     },
     {
       "path": "dist/src/client/rfc-failure.d.ts",
-      "bytes": 7305,
-      "sha256": "8bac9d4157c5d75eba09976a63d4f61a3f95d7c05a1192e5a01471de44541199"
+      "bytes": 7445,
+      "sha256": "0938a28f696a1187097a34bee5d62da0b6aecc37c9594aa2d204887ce93da672"
     },
     {
       "path": "dist/src/compat/compatibility-owner-route.d.ts",
@@ -396,5 +396,5 @@
       "sha256": "3f7281a9719647b7faeb0c15cd021310eb4ddec4269c379380813dd129db7859"
     }
   ],
-  "aggregateSha256": "99c945ec6dbfb962d7b28dc1bf02fea2c6dcbbf846e1a1e17c4236a23eb6a78c"
+  "aggregateSha256": "a66f499fc4f5180799455a7feafeda9495087eb7c7a8f49e6acbaaeed68113f4"
 }

@@ -432,6 +432,17 @@ export class DirectCpicOutgoingWriteError extends Error {
   }
 }
 
+/**
+ * The server called back into a client without handlers. As with the SAP NW
+ * RFC SDK, nothing is answered and the conversation is dropped.
+ */
+class RfcCallbackNotRegisteredError extends Error {
+  constructor(functionName: string) {
+    super(`Function ${functionName} not found`);
+    this.name = "RfcCallbackNotRegisteredError";
+  }
+}
+
 /** Enforce response identity without correlating the independently sequenced reply. */
 export function assertDirectCpicResponseIdentity(
   message: AppcMessage,
@@ -1738,8 +1749,8 @@ export class DirectCpicSession {
           }
           if (isCpicRfcCallbackRequest(message.data)) {
             if (!allowCallbacks || this.#callbacks === undefined) {
-              throw new Error(
-                "server sent an RFC callback but no callback handlers are configured",
+              throw new RfcCallbackNotRegisteredError(
+                decodeCpicRfcCallbackRequest(message.data).functionName,
               );
             }
             callbackCount += 1;
@@ -1800,7 +1811,11 @@ export class DirectCpicSession {
       const appcCommunicationError =
         transportCause instanceof AppcPeerReturnCodeError ||
         transportCause instanceof AppcNormalDeallocationWithoutDataError;
-      const category = niError?.code === "NI_ABORTED"
+      const callbackNotRegistered =
+        transportCause instanceof RfcCallbackNotRegisteredError;
+      const category = callbackNotRegistered
+        ? RfcFailureCategory.NotFound
+        : niError?.code === "NI_ABORTED"
         ? RfcFailureCategory.Canceled
         : niError?.code === "NI_RECEIVE_TIMEOUT" ||
             niError?.code === "NI_CONNECT_TIMEOUT" ||
@@ -1811,8 +1826,9 @@ export class DirectCpicSession {
             : niError?.code === "NI_PROTOCOL_ERROR" || niError === undefined
               ? RfcFailureCategory.MalformedProtocol
               : RfcFailureCategory.Communication;
-      const reasonCode = transportCause instanceof
-          AppcNormalDeallocationWithoutDataError
+      const reasonCode = callbackNotRegistered
+        ? "RFC_CALLBACK_NOT_REGISTERED"
+        : transportCause instanceof AppcNormalDeallocationWithoutDataError
         ? "CM_NO_DATA_RECEIVED"
         : transportCause instanceof AppcPeerReturnCodeError
           ? `RFC_APPC_RETURN_${transportCause.appcReturnCode}_SAP_${transportCause.sapReturnCode}`
@@ -1824,7 +1840,9 @@ export class DirectCpicSession {
         transmission,
         establishedSession: this.#authenticated,
         reasonCode,
-        key: appcCommunicationError
+        key: callbackNotRegistered
+          ? "RFC_NOT_FOUND"
+          : appcCommunicationError
           ? "RFC_COMMUNICATION_FAILURE"
           : niError?.code ?? "RFC_APPC_RESPONSE_MALFORMED",
         message:

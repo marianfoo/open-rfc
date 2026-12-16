@@ -317,7 +317,7 @@ If release fails, still attempt `closeAll()` and preserve both failures.
 |---|---|
 | `Client` / `Pool` | Promise and callback lifecycle, invoke/call, ping, cancellation, timeout, reset, and bounded pooling are part of the supported direct-route boundary. |
 | Values | Classic scalar, flat structure, structured table, STRING/XSTRING, exact decimal strings, and configurable INT8 output are supported within documented limits. Project tests exercise representative values; they do not cover every value on both selected SAP releases. |
-| RFC callbacks | Client-side `DESTINATION 'BACK'` is a raw synchronous preview, bounded to 64 callbacks per outer call and not yet live-qualified by this TypeScript implementation. Registered server mode remains unsupported. |
+| RFC callbacks | Client-side `DESTINATION 'BACK'` is a raw synchronous preview, bounded to 64 callbacks per outer call and not yet live-qualified by this TypeScript implementation. Without handlers the call fails with `RFC_NOT_FOUND`, as with `node-rfc`. Registered server mode remains unsupported. |
 | Unsupported options | Must fail before I/O; an option is never intentionally ignored merely to appear compatible. |
 | Native SDK globals | `Server`, `Throughput`, `noderfc_binding`, INI reload, and SDK-specific global configuration are not supplied. |
 
