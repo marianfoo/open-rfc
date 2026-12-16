@@ -275,7 +275,7 @@ export function projectNodeRfcNormalizationError(error: unknown): unknown {
   if (
     /^ashost must be a non-empty string or number$/u.test(error.message) ||
     /^one of ashost, mshost, or wshost is required$/u.test(error.message) ||
-    /^(?:gwhost|gwserv|port|sysnr|cpic_streaming) requires a selected ashost route$/u
+    /^(?:gwhost|gwserv|port|sysnr) requires a selected ashost route$/u
       .test(error.message)
   ) {
     return invalidParameter(

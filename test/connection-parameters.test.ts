@@ -223,7 +223,7 @@ test("normalizes lowercase and uppercase direct RFC parameters", () => {
     password: "secret",
     language: "E",
     sysnr: "01",
-    cpicStreaming: "disabled",
+    cpicStreaming: "enabled",
   });
   assert.equal(languageIsoToSap("de"), "D");
   assert.equal(languageSapToIso("D"), "DE");
@@ -283,7 +283,7 @@ test("normalizes and hides MYSAPSSO2 instead of requiring a password", () => {
     ticket: "AB/",
     language: "E",
     sysnr: "00",
-    cpicStreaming: "disabled",
+    cpicStreaming: "enabled",
   });
   assert.throws(
     () => normalizeDirectConnectionParameters({
@@ -341,7 +341,7 @@ test("keeps the application server distinct from an explicit gateway endpoint", 
   assert.equal(normalized.host, "gateway.example.test");
   assert.equal(normalized.applicationServerHost, "application.example.test");
   assert.equal(normalized.port, 43300);
-  assert.equal(normalized.cpicStreaming, "disabled");
+  assert.equal(normalized.cpicStreaming, "enabled");
   assert.deepEqual(
     normalizeDirectConnectionParameters({
       ASHOST: "application.example.test",
@@ -408,9 +408,9 @@ test("keeps the application server distinct from an explicit gateway endpoint", 
       client: "001",
       user: "RFCUSER",
       passwd: "secret",
-      cpic_streaming: "enabled",
+      cpic_streaming: "disabled",
     }).cpicStreaming,
-    "enabled",
+    "disabled",
   );
   assert.throws(
     () => normalizeDirectConnectionParameters({

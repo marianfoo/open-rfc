@@ -12,7 +12,10 @@ import {
 } from "../transport/message-server-resolver.js";
 import { NiTransportError } from "../transport/ni-socket.js";
 import type { NormalizedDirectConnection } from "./connection-parameters.js";
-import type { ConnectionRoutePlan } from "./connection-route.js";
+import type {
+  ConnectionRoutePlan,
+  MessageServerConnectionRoute,
+} from "./connection-route.js";
 import {
   isRetryableMessageServerOpenFailure,
   messageServerTargetDirectRoute,
@@ -30,7 +33,9 @@ export interface MessageServerDirectSessionFactoryOptions {
   readonly maxAttempts?: number;
 }
 
-function messagePlan(options: MessageServerDirectSessionFactoryOptions): void {
+function messagePlan(
+  options: MessageServerDirectSessionFactoryOptions,
+): MessageServerConnectionRoute {
   if (options.plan.route.kind !== "message-server") {
     throw new TypeError("message-server session factory requires a message-server route");
   }
@@ -46,6 +51,7 @@ function messagePlan(options: MessageServerDirectSessionFactoryOptions): void {
       "message-server session factory does not implement SAProuter or Connectivity",
     );
   }
+  return options.plan.route;
 }
 
 function canceled(signal: AbortSignal): NiTransportError {
@@ -134,7 +140,7 @@ export function messageServerOwnerConnection(
       : { password: plan.authentication.password }),
     language: plan.logon.language,
     sysnr: "00",
-    cpicStreaming: "disabled",
+    cpicStreaming: plan.route.cpicStreaming,
   });
 }
 
@@ -145,7 +151,7 @@ export function createMessageServerDirectSessionFactory(
   if (typeof options !== "object" || options === null) {
     throw new TypeError("message-server session factory options must be an object");
   }
-  messagePlan(options);
+  const { cpicStreaming } = messagePlan(options);
   const maxAttempts = snapshotMessageServerMaxAttempts(options.maxAttempts);
   const resolveGroup = options.resolveGroup ?? resolveMessageServerRfcGroup;
   const directFactory = options.directSessionFactory ??
@@ -174,7 +180,7 @@ export function createMessageServerDirectSessionFactory(
           throwIfAborted(context.signal);
           const connection = targetConnection(
             options.plan,
-            messageServerTargetDirectRoute(target),
+            messageServerTargetDirectRoute(target, cpicStreaming),
           );
           const opened = await Reflect.apply(directOpen, directFactory, [
             connection,

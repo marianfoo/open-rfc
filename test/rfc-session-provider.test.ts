@@ -297,6 +297,7 @@ test("RFCClient delegates a planned message-server route to an admitted session 
     messageServerService: "sapmsQAS",
     systemId: "QAS",
     group: "PUBLIC",
+    cpicStreaming: "enabled",
   });
   assert.equal(plan.authentication.kind, "named-user");
 

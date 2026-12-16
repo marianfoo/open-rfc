@@ -72,13 +72,13 @@
     },
     {
       "path": "dist/src/compat/connection-parameters.d.ts",
-      "bytes": 2930,
-      "sha256": "bff06441eb541144ff52b51975f4ccafbcc09fc9c48c1de2f533a70d6b092ad9"
+      "bytes": 3099,
+      "sha256": "c5e84538387495de3fb922bddb4ae004f047b320262234e05a0bc73df191e3a4"
     },
     {
       "path": "dist/src/compat/connection-route.d.ts",
-      "bytes": 4324,
-      "sha256": "60bbf0dfd0bdf161133030c48c92f503f0937741b8ebce6ea23e4677fcf7c238"
+      "bytes": 4454,
+      "sha256": "e15b4016f3cbed2d7c21f6a221b9577da0b9a6980ec117dc53e6ea9abd731667"
     },
     {
       "path": "dist/src/compat/direct-owner-factory.d.ts",
@@ -97,8 +97,8 @@
     },
     {
       "path": "dist/src/compat/message-server-rfc-session-provider.d.ts",
-      "bytes": 1784,
-      "sha256": "19ea2e1931a76f976a51dc8675645c1ff703eb9f5ed6fc1643191548f6974c30"
+      "bytes": 1839,
+      "sha256": "a8761a25dd4c3467e09ef1095a6d055f7bc4e9c76447f727f0017b55b80889ed"
     },
     {
       "path": "dist/src/compat/modern-metadata.d.ts",
@@ -396,5 +396,5 @@
       "sha256": "3f7281a9719647b7faeb0c15cd021310eb4ddec4269c379380813dd129db7859"
     }
   ],
-  "aggregateSha256": "99c945ec6dbfb962d7b28dc1bf02fea2c6dcbbf846e1a1e17c4236a23eb6a78c"
+  "aggregateSha256": "43758a844e981e7cd83f13a50cffbb79ad7e441e401c87cb913b7b199d16b826"
 }

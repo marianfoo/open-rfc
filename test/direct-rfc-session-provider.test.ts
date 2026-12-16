@@ -73,7 +73,7 @@ test("projects a ticket plan into the direct owner without a password", async ()
     ticket: "AB/",
     language: "E",
     sysnr: "00",
-    cpicStreaming: "disabled",
+    cpicStreaming: "enabled",
   }]);
   assert.equal("password" in (connections[0] as object), false);
   await session.close();
@@ -100,7 +100,7 @@ test("advertises and injects SAProuter only with a concrete transport", async ()
         password: ["fixture", "secret"].join("-"),
         language: "E",
         sysnr: "00",
-        cpicStreaming: "disabled",
+        cpicStreaming: "enabled",
       });
       contexts.push(context);
       return fakeOwner(events);

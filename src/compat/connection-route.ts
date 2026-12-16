@@ -4,6 +4,7 @@ import { assertSapRouterRoutePrefix } from "../transport/saprouter-route.js";
 import { normalizeRfcLogonTicket } from "../protocol/logon-ticket.js";
 
 import {
+  cpicStreamingPolicy,
   normalizeDirectRouteConnectionParameters,
   normalizeRfcLogonParameters,
   type NormalizedDirectConnection,
@@ -40,6 +41,8 @@ export interface MessageServerConnectionRoute {
   readonly messageServerService?: string;
   readonly systemId: string;
   readonly group: string;
+  /** Applies to the application server that the message server selects. */
+  readonly cpicStreaming: "disabled" | "enabled";
 }
 
 export interface WebSocketConnectionRoute {
@@ -323,11 +326,18 @@ function selectRoute(
 
 function rejectOrphanedRouteParameters(input: ConnectionParameterSnapshot): void {
   if (!hasValue(input, "ashost")) {
-    for (const name of ["gwhost", "gwserv", "port", "sysnr", "cpic_streaming"] as const) {
+    for (const name of ["gwhost", "gwserv", "port", "sysnr"] as const) {
       if (hasValue(input, name)) {
         throw new TypeError(`${name} requires a selected ashost route`);
       }
     }
+  }
+  if (
+    !hasValue(input, "ashost") &&
+    !hasValue(input, "mshost") &&
+    hasValue(input, "cpic_streaming")
+  ) {
+    throw new TypeError("cpic_streaming requires a selected ashost or mshost route");
   }
   if (!hasValue(input, "mshost")) {
     for (const name of ["msserv", "r3name", "sysid", "group"] as const) {
@@ -414,6 +424,7 @@ function planRoute(input: ConnectionParameterSnapshot): {
       ...(service === undefined ? {} : { messageServerService: service }),
       systemId,
       group: asciiTextParameter(input, "group", true, 64)!,
+      cpicStreaming: cpicStreamingPolicy(pick(input, ["cpic_streaming"])),
     };
     return Object.freeze({
       route: Object.freeze(route),

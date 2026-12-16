@@ -268,12 +268,13 @@ function gatewayPort(input: RfcConnectionParameters, sysnr: string): number {
   return numeric;
 }
 
-function cpicStreamingPolicy(
+/** Allow requests over 28,000 bytes unless the caller opts out. */
+export function cpicStreamingPolicy(
   input: RfcConnectionParameters,
 ): "disabled" | "enabled" {
   const value = parameter(input, "cpic_streaming");
-  if (value === undefined || value === "disabled") return "disabled";
-  if (value === "enabled") return "enabled";
+  if (value === undefined || value === "enabled") return "enabled";
+  if (value === "disabled") return "disabled";
   throw new RangeError("cpic_streaming must be disabled or enabled");
 }
 
