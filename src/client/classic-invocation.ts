@@ -130,6 +130,10 @@ export interface ClassicRfcInvocationOptions {
   readonly int8Mode?: ClassicInt8Mode;
   /** JavaScript projection for ABAP BCD and DECF16/DECF34 outputs. */
   readonly bcd?: ClassicBcdMode;
+  /** Also return every IMPORTING parameter, as node-rfc does. */
+  readonly returnImports?: boolean;
+  /** Captured caller input for `returnImports`. @internal */
+  readonly importValues?: ClassicRfcInput;
 }
 
 export interface CapturedClassicRfcInvocation {
@@ -1155,6 +1159,7 @@ export function captureClassicRfcInvocation(
   const maxApplicationDataLength = options.maxApplicationDataLength;
   const int8Mode = snapshotClassicInt8Mode(options.int8Mode);
   const bcd = snapshotClassicBcdMode(options.bcd);
+  const returnImports = options.returnImports === true;
   const invocationMetadata = snapshotInvocationMetadata(metadata);
   const parameterCount = invocationMetadata.parameters.length;
   const notRequested = snapshotParameterStateSet(
@@ -1219,6 +1224,7 @@ export function captureClassicRfcInvocation(
         : { maxApplicationDataLength }),
       int8Mode,
       bcd,
+      ...(returnImports ? { importValues: inputSnapshot } : {}),
     }),
   });
 }
@@ -2011,6 +2017,7 @@ function decodeClassicRfcInvocationResultWithOwnership(
   }
   const int8Mode = snapshotClassicInt8Mode(options.int8Mode);
   const bcd = snapshotClassicBcdMode(options.bcd);
+  const importValues = options.importValues;
   const invocationMetadata = snapshotInvocationMetadata(metadata);
   validateRecursiveGraphIdentity(invocationMetadata, recursiveMetadata);
   const notRequested = snapshotParameterStateSet(
@@ -2061,6 +2068,17 @@ function decodeClassicRfcInvocationResultWithOwnership(
             EMPTY_CLASSIC_RFC_INPUT,
             activated,
             deactivated,
+          ) ||
+          (
+            parameter.parameterClass === "I" &&
+            importValues !== undefined &&
+            isActiveInvocationParameter(
+              parameter,
+              EMPTY_CLASSIC_RFC_INPUT,
+              activated,
+              deactivated,
+              int8Mode,
+            )
           ) ||
           (
             parameter.exid === "u" &&
@@ -2297,5 +2315,89 @@ function decodeClassicRfcInvocationResultWithOwnership(
       );
     }
   }
+  if (importValues !== undefined) {
+    for (const parameter of invocationMetadata.parameters) {
+      const name = parameter.parameterName;
+      if (parameter.parameterClass !== "I" || Object.hasOwn(output, name)) continue;
+      defineClassicRfcOutput(output, name, returnedImport(
+        parameter,
+        deactivated.has(name) ? undefined : importValues[name],
+        invocationStructures,
+        recursiveXrfc.get(name),
+        recursiveMetadata,
+        int8Mode,
+        bcd,
+      ));
+    }
+  }
   return output;
+}
+
+/**
+ * The value node-rfc reads back from the SDK's function container: the supplied
+ * value in its ABAP form, or the initial value. Encoding and decoding it once
+ * applies the same padding, defaults and number projection as for an output.
+ */
+function returnedImport(
+  parameter: RfcFunintParameter,
+  value: unknown,
+  structures: RfcStructureRepository,
+  recursive: InvocationRecursiveXrfcPlan | undefined,
+  recursiveMetadata: RecursiveMetadataGraph | undefined,
+  int8Mode: ClassicInt8Mode,
+  bcd: ClassicBcdMode,
+): unknown {
+  const name = parameter.parameterName;
+  if (value === undefined) {
+    // An omitted optional structure has no resolved field list. Resolving it
+    // only for this would add metadata calls and new ways for a call to fail.
+    return parameter.exid === "u" && !structures.has(parameter.tableName)
+      ? Object.freeze({})
+      : initialDecodedOutput(parameter, structures, int8Mode, bcd);
+  }
+  if (recursive?.serializer === "recursive-classic-xrfc") {
+    return decodeRecursiveClassicXrfcParameter(
+      recursive.parameter,
+      encodeRecursiveClassicXrfcParameter(recursive.parameter, value),
+    );
+  }
+  if (recursive !== undefined) {
+    return decodeResolvedRecursiveXrfcParameter(
+      parameter,
+      recursiveMetadata!,
+      recursive.parameter,
+      encodeResolvedRecursiveXrfcParameter(
+        parameter,
+        recursiveMetadata!,
+        recursive.parameter,
+        value,
+        { int8Mode },
+      ),
+      { int8Mode, bcd },
+    );
+  }
+  const kind = classicXrfcKind(parameter, structures);
+  if (kind !== undefined) {
+    const definition = structureFor(parameter, structures);
+    return decodeClassicXrfcParameter(
+      name,
+      definition,
+      kind,
+      encodeClassicXrfcParameter(name, definition, kind, value, { int8Mode }),
+      { int8Mode, bcd },
+    );
+  }
+  return decodeScalar(
+    parameter,
+    encodeScalar(
+      parameter,
+      value,
+      structures,
+      int8Mode,
+      scalarEncodedByteLength(parameter, value, structures, int8Mode),
+    ),
+    structures,
+    int8Mode,
+    bcd,
+  );
 }

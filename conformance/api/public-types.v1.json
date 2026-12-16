@@ -47,8 +47,8 @@
   "declarations": [
     {
       "path": "dist/src/client/classic-invocation.d.ts",
-      "bytes": 4400,
-      "sha256": "043b1f522e8302103d014861ef237916d51c2d2c3897e46201ebd60f37d7adb5"
+      "bytes": 4615,
+      "sha256": "3c41cb9c81c2b27e1ea2eab43b9c724991fd4e47916f5eda920273251a0e02b6"
     },
     {
       "path": "dist/src/client/direct-cpic-session.d.ts",
@@ -396,5 +396,5 @@
       "sha256": "3f7281a9719647b7faeb0c15cd021310eb4ddec4269c379380813dd129db7859"
     }
   ],
-  "aggregateSha256": "99c945ec6dbfb962d7b28dc1bf02fea2c6dcbbf846e1a1e17c4236a23eb6a78c"
+  "aggregateSha256": "5fe6b38209e83faa606e7c198531168adb7c7486690d3b9e249dd03f0b55e849"
 }

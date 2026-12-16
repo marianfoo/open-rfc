@@ -1272,6 +1272,7 @@ function snapshotInvocation(
       : { maxApplicationDataLength }),
     int8Mode,
     bcd,
+    ...(invocation.returnImports === true ? { returnImports: true } : {}),
   });
 }
 
@@ -2065,6 +2066,9 @@ export class DirectDestinationOwner {
       const invocationOptions: ClassicRfcInvocationOptions = Object.freeze({
         int8Mode: canonicalInvocation.int8Mode,
         bcd: canonicalInvocation.bcd,
+        ...(canonicalInvocation.returnImports === true
+          ? { returnImports: true }
+          : {}),
         ...(canonicalInvocation.notRequested === undefined
           ? {}
           : { notRequested: canonicalInvocation.notRequested }),

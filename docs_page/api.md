@@ -86,6 +86,10 @@ exact release support record explicitly supports your
 graph, omit the option. Such calls proceed without a policy only when function
 metadata explicitly excludes basXML and the value graph is supported.
 
+As with node-rfc, the result of a `Client` call also contains every IMPORTING
+parameter: the supplied value in its ABAP form, or the initial value if you
+omitted it. An omitted optional structure is returned as an empty object.
+
 Optional TABLES outputs are requested even when their inputs are omitted,
 which can require additional recursive metadata authorization. For TABLES
 parameters described by a table type (`EXID h`), supplied, mandatory, or

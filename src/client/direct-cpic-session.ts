@@ -1386,6 +1386,7 @@ export class DirectCpicSession {
           maxApplicationDataLength: maximumApplicationDataLength,
           int8Mode,
           bcd,
+          returnImports: options.returnImports,
         },
       );
       if (recursiveMetadata !== undefined) {
