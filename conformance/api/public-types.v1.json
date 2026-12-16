@@ -197,8 +197,8 @@
     },
     {
       "path": "dist/src/metadata/in-out-parameter.d.ts",
-      "bytes": 856,
-      "sha256": "bd17be73e8c937165fe276264328fcc7e2f546b9f303f7ee936d23cb13eddde6"
+      "bytes": 675,
+      "sha256": "82c930d187f6c4a34db64e870689d507cbcfa8d4748eab07a45a217e46aa2c0a"
     },
     {
       "path": "dist/src/metadata/recursive-metadata.d.ts",
@@ -247,8 +247,8 @@
     },
     {
       "path": "dist/src/protocol/classic-rfc.d.ts",
-      "bytes": 4789,
-      "sha256": "cd9153a8cdc3617c89c9459b244fa1e94c3e57661a883809468b29c5e8933ff9"
+      "bytes": 4669,
+      "sha256": "bc5e42275a190382860ae1bd611e16ab961cc70f7443fce570896f0b0f6a7815"
     },
     {
       "path": "dist/src/protocol/cpic.d.ts",
@@ -401,5 +401,5 @@
       "sha256": "3f7281a9719647b7faeb0c15cd021310eb4ddec4269c379380813dd129db7859"
     }
   ],
-  "aggregateSha256": "ae30211429c1d1f294f563556b4a3781a09f50d10f31883ab3448950961c5975"
+  "aggregateSha256": "8e9b7a0468506ea34daedb8a1e1198d984c9303293e2e7b9007c3c783ca67ee1"
 }

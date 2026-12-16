@@ -262,7 +262,6 @@ function requestsOutput(
   if (deactivated.has(parameter.parameterName)) return false;
   if (parameter.parameterClass === "E" || parameter.parameterClass === "T") return true;
   if (parameter.parameterClass === "C") {
-    if (parameter.alwaysRequested === true) return true;
     return activeInputValue(
       parameter,
       input,
@@ -293,7 +292,6 @@ function snapshotParameter(
     defaultValue: value.defaultValue,
     parameterText: value.parameterText,
     optional: value.optional,
-    ...(value.alwaysRequested === true ? { alwaysRequested: true as const } : {}),
   });
 }
 
@@ -1196,14 +1194,6 @@ export function captureClassicRfcInvocation(
       throw new Error(`export parameter ${name} cannot be supplied as input`);
     }
   }
-  // As in node-rfc, a supplied input keeps a merged import/export pair active.
-  // Suppressing it would silently drop the caller's input.
-  const effectiveNotRequested = new Set(notRequested);
-  for (const name of inputNames) {
-    if (parameters.get(name)?.alwaysRequested === true) {
-      effectiveNotRequested.delete(name);
-    }
-  }
   const capturedInput = Object.create(null) as Record<string, unknown>;
   for (const name of inputNames) {
     Object.defineProperty(capturedInput, name, {
@@ -1221,7 +1211,7 @@ export function captureClassicRfcInvocation(
   return Object.freeze({
     input: inputSnapshot,
     options: Object.freeze({
-      notRequested: effectiveNotRequested,
+      notRequested,
       activated,
       deactivated,
       ...(maxApplicationDataLength === undefined

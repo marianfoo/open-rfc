@@ -69,8 +69,6 @@ export interface RfcFunintParameter {
   readonly defaultValue: string;
   readonly parameterText: string;
   readonly optional: boolean;
-  /** Set on a changing parameter merged from a same-named import and export. */
-  readonly alwaysRequested?: true;
 }
 
 function characterCount(value: number, field: string): void {

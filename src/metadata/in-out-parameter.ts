@@ -10,16 +10,13 @@ interface DirectedParameter {
  * pair as one changing parameter. Do the same, so that every later lookup by
  * name is unambiguous.
  *
- * `alwaysRequested` keeps the export side independent of the import side: the
- * output is requested even when an optional input is omitted.
- *
  * Returns undefined when the rows are not such a pair of the same type.
  */
 export function mergeInOutParameter<T extends DirectedParameter>(
   first: T,
   second: T,
   typeKeys: readonly (keyof T)[],
-): (T & { readonly parameterClass: "C"; readonly alwaysRequested: true }) | undefined {
+): (T & { readonly parameterClass: "C" }) | undefined {
   const input = first.parameterClass === "I" ? first : second;
   const output = input === first ? second : first;
   if (
@@ -29,9 +26,5 @@ export function mergeInOutParameter<T extends DirectedParameter>(
   ) {
     return undefined;
   }
-  return Object.freeze({
-    ...input,
-    parameterClass: "C",
-    alwaysRequested: true,
-  });
+  return Object.freeze({ ...input, parameterClass: "C" });
 }

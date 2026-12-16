@@ -117,16 +117,14 @@ function shape(metadata: RfcFunctionInterface): unknown[] {
     parameter.parameterClass,
     parameter.parameterName,
     parameter.optional,
-    parameter.alwaysRequested,
   ]);
 }
 
 function requestNames(
   metadata: RfcFunctionInterface,
   input: Record<string, unknown>,
-  options: { readonly notRequested?: ReadonlySet<string> } = {},
 ): { readonly requested: string[]; readonly supplied: string[] } {
-  const captured = captureClassicRfcInvocation(metadata, input, options);
+  const captured = captureClassicRfcInvocation(metadata, input);
   const request = buildClassicRfcInvocationRequest(
     metadata,
     captured.input,
@@ -170,7 +168,7 @@ for (const [label, rows] of [
       assert.equal(metadata.parameters.length, 3);
       assert.deepEqual(
         shape(metadata).filter((entry) => (entry as unknown[])[1] === "DIR"),
-        [["C", "DIR", false, true]],
+        [["C", "DIR", false]],
       );
       assert.deepEqual(requestNames(metadata, { DIR: "in" }).supplied, ["DIR"]);
       assert.deepEqual(
@@ -184,35 +182,6 @@ for (const [label, rows] of [
     }
   });
 }
-
-test("an omitted optional import keeps its backend default and still returns the export", () => {
-  const metadata = decodeRfcFunctionInterfaceResult(NAME, interfaceFields([
-    { cls: "E", name: "COUNT", exid: "I", length: 4 },
-    { cls: "I", name: "COUNT", exid: "I", length: 4, optional: true, defaultValue: "1" },
-  ]));
-  assert.equal(metadata.parameters[0]!.defaultValue, "1");
-  assert.deepEqual(requestNames(metadata, {}), { requested: ["COUNT"], supplied: [] });
-  assert.deepEqual(
-    decodeClassicRfcInvocationResult(metadata, reply({ COUNT: REPLY.COUNT })),
-    { COUNT: 2 },
-  );
-});
-
-test("notRequested suppresses an in/out parameter only when no input is supplied", () => {
-  const metadata = decodeRfcFunctionInterfaceResult(NAME, interfaceFields([
-    { cls: "E", name: "DIR" },
-    { cls: "I", name: "DIR", optional: true },
-  ]));
-  const notRequested = new Set(["DIR"]);
-  assert.deepEqual(
-    requestNames(metadata, {}, { notRequested }),
-    { requested: [], supplied: [] },
-  );
-  assert.deepEqual(
-    requestNames(metadata, { DIR: "in" }, { notRequested }),
-    { requested: ["DIR"], supplied: ["DIR"] },
-  );
-});
 
 test("a structure pair becomes one changing parameter in the recursive graph", () => {
   const value = graphInput([

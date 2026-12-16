@@ -88,8 +88,7 @@ metadata explicitly excludes basXML and the value graph is supported.
 
 A function can declare an IMPORTING and an EXPORTING parameter with the same name
 and type. As with the NW RFC SDK, this is one in/out parameter: pass the input
-and read the output under the same name. If you omit an optional input, the output
-is still returned. `notRequested` has no effect on it when you supply an input.
+and read the output under the same name.
 
 Optional TABLES outputs are requested even when their inputs are omitted,
 which can require additional recursive metadata authorization. For TABLES
