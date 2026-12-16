@@ -5,6 +5,8 @@ import {
   buildClassicRfcInvocationRequest,
   decodeClassicRfcInvocationResult,
 } from "../src/client/classic-invocation.js";
+import type { RfcStructureDefinition } from
+  "../src/metadata/rfc-structure-definition.js";
 import type { RfcFunctionInterface } from
   "../src/metadata/rfc-function-interface.js";
 import {
@@ -375,7 +377,7 @@ test("deactivated recursive parameters need neither optimized metadata nor a sup
   );
 });
 
-test("omitted optional recursive TABLES requests output without an xRFC input", () => {
+test("omitted optional table-typed TABLES requests output without an xRFC input", () => {
   const metadata: RfcFunctionInterface = {
     ...METADATA,
     parameters: [{
@@ -385,7 +387,7 @@ test("omitted optional recursive TABLES requests output without an xRFC input", 
     }],
   };
   const request = buildClassicRfcInvocationRequest(
-    metadata, {}, new Map(), {}, graph(FUNCTION_NAME, true),
+    metadata, {}, ROW_DEFINITIONS, {}, graph(FUNCTION_NAME, true),
   );
   const fields = decodeCpicFieldChainPrefix(
     request.subarray(4), CpicTag.ContextEnd, CpicTag.End,
@@ -399,33 +401,32 @@ test("omitted optional recursive TABLES requests output without an xRFC input", 
   assert.equal(fields.some(field => field.tag === CpicTag.TableName), false);
 });
 
-test("rejects recursive TABLES inputs before constructing a request", () => {
-  const tableMetadata: RfcFunctionInterface = Object.freeze({
-    ...METADATA,
-    parameters: Object.freeze([
-      Object.freeze({
-        ...METADATA.parameters[0]!,
-        parameterClass: "T",
-        parameterName: "TABLE",
-        tableName: "Z_ROWS",
-        exid: "h",
-        position: 3,
-        internalLength: 12,
-      }),
-    ]),
-  });
-  for (const input of [{}, { TABLE: [] }, { TABLE: INPUT.ROWS }]) {
-    assert.throws(
-      () => buildClassicRfcInvocationRequest(
-        tableMetadata, input, new Map(), {}, graph(FUNCTION_NAME, true),
-      ),
-      /TABLE recursive TABLES input encoding is not implemented/u,
+test("sends table-typed TABLES inputs as binary rows", () => {
+  for (const [input, rowCount] of [
+    [{}, 0],
+    [{ TABLE: [] }, 0],
+    [{ TABLE: [{ NUMBER: 7, TEXT: "ab" }, {}] }, 2],
+  ] as const) {
+    // Neither the request nor the reply needs a recursive metadata graph.
+    const request = buildClassicRfcInvocationRequest(
+      binaryTableMetadata, input, ROW_DEFINITIONS,
     );
+    const { fields } = decodeCpicFieldChainPrefix(
+      request.subarray(4), CpicTag.ContextEnd, CpicTag.End,
+    );
+    const header = fields.find(field => field.tag === CpicTag.TableHeader)!.value;
+    assert.equal(Buffer.from(header).readUInt32BE(0), 12);
+    assert.equal(Buffer.from(header).readUInt32BE(4), rowCount);
+    assert.equal(
+      fields.filter(field => field.tag === CpicTag.TableCompr).length,
+      rowCount,
+    );
+    assert.equal(fields.some(field => field.tag === CpicTag.XRfcData), false);
   }
 });
 
-// Classic TABLES replies use a binary envelope even when the
-// parameter metadata describes a recursive table, as in DDIF_FIELDINFO_GET.
+// Classic TABLES parameters use a binary envelope even when the metadata
+// describes them with a table type, as in DDIF_FIELDINFO_GET.
 const binaryTableMetadata: RfcFunctionInterface = {
   ...METADATA,
   parameters: [{
@@ -438,6 +439,22 @@ const binaryTableMetadata: RfcFunctionInterface = {
     internalLength: 12,
   }],
 };
+
+const ROW_DEFINITIONS = new Map<string, RfcStructureDefinition>([["Z_ROWS", {
+  name: "Z_ROWS",
+  byteLength: 12,
+  fields: [
+    {
+      tableName: "Z_ROWS", fieldName: "NUMBER", position: 1, offset: 0,
+      internalLength: 4, decimals: 0, exid: "I",
+    },
+    {
+      tableName: "Z_ROWS", fieldName: "TEXT", position: 2, offset: 4,
+      internalLength: 8, decimals: 0, exid: "C",
+    },
+  ],
+}]]);
+const ROW = Buffer.from("070000006100620020002000", "hex");
 
 function binaryTableFields(rowCount: number, rows: readonly Buffer[] = []): CpicField[] {
   const header = Buffer.alloc(8);
@@ -453,22 +470,26 @@ function binaryTableFields(rowCount: number, rows: readonly Buffer[] = []): Cpic
 
 function decodeBinaryTable(fields: readonly CpicField[], options = {}) {
   return decodeClassicRfcInvocationResult(
-    binaryTableMetadata, fields, new Map(), options, graph(FUNCTION_NAME, true),
+    binaryTableMetadata, fields, ROW_DEFINITIONS, options, graph(FUNCTION_NAME, true),
   );
 }
 
-test("recursive TABLES accepts an empty classic binary response", () => {
+test("table-typed TABLES accepts an empty classic binary response", () => {
   assert.deepEqual(decodeBinaryTable(binaryTableFields(0)), { TABLE: [] });
 });
 
-test("recursive TABLES still rejects nonempty binary rows", () => {
+test("table-typed TABLES decodes binary rows", () => {
+  assert.deepEqual(
+    decodeBinaryTable(binaryTableFields(1, [ROW])),
+    { TABLE: [{ NUMBER: 7, TEXT: "ab" }] },
+  );
   assert.throws(
-    () => decodeBinaryTable(binaryTableFields(1, [Buffer.alloc(12)])),
-    /binary table for recursive parameter TABLE/u,
+    () => decodeBinaryTable(binaryTableFields(1, [Buffer.alloc(11)])),
+    /width/u,
   );
 });
 
-test("empty recursive TABLES does not bypass binary envelope validation", () => {
+test("empty table-typed TABLES does not bypass binary envelope validation", () => {
   assert.throws(
     () => decodeBinaryTable(binaryTableFields(1)),
     /declares 1 rows but found 0/u,
@@ -488,7 +509,7 @@ test("empty recursive TABLES does not bypass binary envelope validation", () => 
   );
 });
 
-test("explicitly suppressed recursive TABLES retains its initial value", () => {
+test("explicitly suppressed table-typed TABLES retains its initial value", () => {
   assert.deepEqual(
     decodeBinaryTable([{ tag: CpicTag.End, value: Buffer.alloc(0) }], { notRequested: new Set(["TABLE"]) }),
     { TABLE: [] },

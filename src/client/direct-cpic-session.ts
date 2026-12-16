@@ -75,6 +75,7 @@ import {
 import {
   buildDdIfFieldInfoGetRequest,
   decodeDdIfFieldInfoGetResult,
+  detectDdIfTableTypeRowName,
 } from "../metadata/ddif-fieldinfo.js";
 import { RecursiveMetadataError } from "../metadata/recursive-metadata.js";
 import type { RecursiveMetadataGraph } from "../metadata/recursive-metadata.js";
@@ -84,6 +85,7 @@ import {
   buildRfcGetStructureDefinitionRequest,
   detectRfcStructureDefinitionRowName,
   decodeRfcStructureDefinitionResult,
+  tableTypeRowDefinition,
   type RfcStructureDefinition,
 } from "../metadata/rfc-structure-definition.js";
 import {
@@ -107,6 +109,7 @@ import {
   classicInvocationRecursiveMetadataParameters,
   classifyClassicInvocationMetadataNeeds,
   decodeOwnedClassicRfcInvocationResult,
+  isTableTypedTablesParameter,
   type CapturedClassicRfcInvocation,
   type ClassicRfcInvocationOptions,
   type ClassicRfcInput,
@@ -1255,7 +1258,7 @@ export class DirectCpicSession {
     );
     const recursiveContainerParameters = metadata.parameters.filter(
       (parameter) =>
-        parameter.exid === "u" &&
+        (parameter.exid === "u" || isTableTypedTablesParameter(parameter)) &&
         metadataNeeds.containerParameters.has(parameter.parameterName),
     );
     let recursiveMetadata: RecursiveMetadataGraph | undefined;
@@ -1295,6 +1298,7 @@ export class DirectCpicSession {
       for (const parameter of recursiveContainerParameters) {
         if (
           admittedNames.has(parameter.parameterName) ||
+          isTableTypedTablesParameter(parameter) ||
           resolveRecursiveXrfcParameterFromIndex(
             recursiveMetadata,
             recursiveParameterIndex!,
@@ -1319,6 +1323,7 @@ export class DirectCpicSession {
     for (const parameter of recursiveContainerParameters) {
       if (
         recursiveMetadata !== undefined &&
+        !isTableTypedTablesParameter(parameter) &&
         resolveRecursiveXrfcParameterFromIndex(
           recursiveMetadata,
           recursiveParameterIndex!,
@@ -1472,6 +1477,28 @@ export class DirectCpicSession {
       signal,
     );
     const decoded = await this.#decodeRegularResponse(response);
+    const rowName = await this.#decodeApplicationResult(() =>
+      detectDdIfTableTypeRowName(structureName, decoded.fields));
+    if (rowName !== undefined) {
+      const cachedRow = cache?.get(rowName);
+      if (cachedRow !== undefined) {
+        const cachedDefinition = tableTypeRowDefinition(structureName, cachedRow);
+        cache?.set(structureName, cachedDefinition);
+        return cachedDefinition;
+      }
+      // Follow one level only: rows of a TABLES parameter are flat structures.
+      const rowResponse = await this.exchange(
+        buildDdIfFieldInfoGetRequest(rowName),
+        signal,
+      );
+      const decodedRow = await this.#decodeRegularResponse(rowResponse);
+      const rowDefinition = await this.#decodeApplicationResult(() =>
+        decodeDdIfFieldInfoGetResult(rowName, decodedRow.fields));
+      cache?.set(rowName, rowDefinition);
+      const definition = tableTypeRowDefinition(structureName, rowDefinition);
+      cache?.set(structureName, definition);
+      return definition;
+    }
     const definition = await this.#decodeApplicationResult(() =>
       decodeDdIfFieldInfoGetResult(
         structureName,
@@ -1573,8 +1600,9 @@ export class DirectCpicSession {
     if (rowName !== undefined) {
       const cachedRow = cache?.get(rowName);
       if (cachedRow !== undefined) {
-        cache?.set(structureName, cachedRow);
-        return cachedRow;
+        const cachedDefinition = tableTypeRowDefinition(structureName, cachedRow);
+        cache?.set(structureName, cachedDefinition);
+        return cachedDefinition;
       }
       // RFC_GET_STRUCTURE_DEFINITION answers a table-type query with fields
       // owned by its line structure. Resolve that concrete structure once;
@@ -1587,8 +1615,9 @@ export class DirectCpicSession {
       const rowDefinition = await this.#decodeApplicationResult(() =>
         decodeRfcStructureDefinitionResult(rowName, decodedRow.fields));
       cache?.set(rowName, rowDefinition);
-      cache?.set(structureName, rowDefinition);
-      return rowDefinition;
+      const definition = tableTypeRowDefinition(structureName, rowDefinition);
+      cache?.set(structureName, definition);
+      return definition;
     }
     const definition = await this.#decodeApplicationResult(() =>
       decodeRfcStructureDefinitionResult(structureName, decoded.fields));

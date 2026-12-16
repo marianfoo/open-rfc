@@ -1098,7 +1098,7 @@ test("preserves negative zero in FLOAT scalar tables and validates wrappers", ()
     () => buildClassicRfcInvocationRequest(
       functionMetadata, { FLOAT_TABLES: [-0] }, new Map(), {}, metadata,
     ),
-    /recursive TABLES input encoding is not implemented/u,
+    /FLOAT_TABLES requires unresolved structure Z_FLOATS/u,
   );
 });
 

@@ -272,6 +272,17 @@ function requestsOutput(
   return false;
 }
 
+/**
+ * TABLES rows have the same binary form whether ABAP declares the parameter
+ * with a structure (`u`) or with a table type (`h`). ABAP admits only flat
+ * structured rows for both in remote-enabled functions.
+ */
+export function isTableTypedTablesParameter(
+  parameter: Pick<RfcFunintParameter, "parameterClass" | "exid">,
+): boolean {
+  return parameter.parameterClass === "T" && parameter.exid === "h";
+}
+
 function snapshotParameter(
   value: RfcFunintParameter,
   index: number,
@@ -284,7 +295,7 @@ function snapshotParameter(
     parameterName: value.parameterName,
     tableName: value.tableName,
     fieldName: value.fieldName,
-    exid: value.exid,
+    exid: isTableTypedTablesParameter(value) ? "u" : value.exid,
     position: value.position,
     offset: value.offset,
     internalLength: value.internalLength,

@@ -47,8 +47,8 @@
   "declarations": [
     {
       "path": "dist/src/client/classic-invocation.d.ts",
-      "bytes": 4400,
-      "sha256": "043b1f522e8302103d014861ef237916d51c2d2c3897e46201ebd60f37d7adb5"
+      "bytes": 4744,
+      "sha256": "103e31c0c64bb50f48a01b4f14a63c744e58600224cacfb2b3e89af2b8d5b683"
     },
     {
       "path": "dist/src/client/direct-cpic-session.d.ts",
@@ -187,8 +187,8 @@
     },
     {
       "path": "dist/src/metadata/ddif-fieldinfo.d.ts",
-      "bytes": 800,
-      "sha256": "a2e121d29ae8481c109355983ea981d98b8ca68822f5d73c1fde7fd710f254e0"
+      "bytes": 1104,
+      "sha256": "052201c3b36956b79639f4cba12f09183f69d7af9e5339035391da2efc1a84f5"
     },
     {
       "path": "dist/src/metadata/immutable-map.d.ts",
@@ -222,8 +222,8 @@
     },
     {
       "path": "dist/src/metadata/rfc-structure-definition.d.ts",
-      "bytes": 1540,
-      "sha256": "99d4c2908d65e226d12bbc0a4dc447dc84b50da1be9bc75db8f2dfb852ff3a2e"
+      "bytes": 1923,
+      "sha256": "8bb5398cac48592a7cf82778667908ccd3d00ad3c2b5bf027acd604322a2ce61"
     },
     {
       "path": "dist/src/pool/connection-pool-runtime.d.ts",
@@ -396,5 +396,5 @@
       "sha256": "3f7281a9719647b7faeb0c15cd021310eb4ddec4269c379380813dd129db7859"
     }
   ],
-  "aggregateSha256": "99c945ec6dbfb962d7b28dc1bf02fea2c6dcbbf846e1a1e17c4236a23eb6a78c"
+  "aggregateSha256": "42632facdf01953293ce515cafbc38eae37f9e73c70e65967f84d8a44a469d57"
 }
