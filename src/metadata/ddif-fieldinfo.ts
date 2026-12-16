@@ -11,14 +11,65 @@ import {
   encodeCpicCutFunctionRequest,
   type CpicField,
 } from "../protocol/cpic.js";
+import { UNICODE_TEXT_CODEC, type RfcTextCodec } from "../protocol/text-codec.js";
 import type {
   RfcStructureDefinition,
   RfcStructureField,
 } from "./rfc-structure-definition.js";
 import { validateClassicStructureCodec } from "../values/classic-structure.js";
 
-const DFIES_MINIMUM_UNICODE_ROW_LENGTH = 1_074;
-const X030L_MINIMUM_UNICODE_LENGTH = 249;
+/** Byte offsets consumed from DFIES and X030L in one character width. */
+interface DdicRowLayout {
+  readonly dfiesLength: number;
+  readonly position: number;
+  readonly offset: number;
+  readonly internalLength: number;
+  readonly decimals: number;
+  readonly internalType: number;
+  readonly componentType: number;
+  readonly x030lLength: number;
+  readonly fieldCount: number;
+  readonly tableLength: number;
+  readonly tableType: number;
+  readonly characterWidth: number;
+}
+
+const UNICODE_LAYOUT: DdicRowLayout = Object.freeze({
+  dfiesLength: 1_074,
+  position: 122,
+  offset: 130,
+  internalLength: 334,
+  decimals: 358,
+  internalType: 378,
+  componentType: 1_072,
+  x030lLength: 249,
+  fieldCount: 162,
+  tableLength: 164,
+  tableType: 172,
+  characterWidth: 248,
+});
+
+// X030L mixes character and RAW fields, so these offsets are not half of the
+// Unicode ones.
+const SINGLE_BYTE_LAYOUT: DdicRowLayout = Object.freeze({
+  dfiesLength: 537,
+  position: 61,
+  offset: 65,
+  internalLength: 167,
+  decimals: 179,
+  internalType: 189,
+  componentType: 536,
+  x030lLength: 143,
+  fieldCount: 89,
+  tableLength: 91,
+  tableType: 99,
+  characterWidth: 142,
+});
+
+function ddicRowLayout(text: RfcTextCodec): DdicRowLayout {
+  return text.characterBytes === 1 ? SINGLE_BYTE_LAYOUT : UNICODE_LAYOUT;
+}
+
 const MAX_DDIC_STRUCTURE_FIELDS = 9_999;
 
 function metadataName(value: string, path: string): string {
@@ -46,19 +97,21 @@ function sapLanguage(value: string): string {
 export function buildDdIfFieldInfoGetRequest(
   structureName: string,
   language = "E",
+  text: RfcTextCodec = UNICODE_TEXT_CODEC,
 ): Buffer {
   const name = metadataName(structureName, "structureName");
   const langu = sapLanguage(language);
   return encodeCpicCutFunctionRequest({
+    text,
     functionName: "DDIF_FIELDINFO_GET",
     requestedOutputs: ["DDOBJTYPE", "X030L_WA", "DFIES_TAB"],
     imports: [
-      { name: "TABNAME", value: encodeAbapChar(name, 30) },
-      { name: "LANGU", value: encodeAbapChar(langu, 1) },
-      { name: "ALL_TYPES", value: encodeAbapChar("X", 1) },
-      // DDIF's default follows backend/runtime context. This resolver is
-      // explicitly Unicode and therefore always requests two-byte geometry.
-      { name: "UCLEN", value: Buffer.of(2) },
+      { name: "TABNAME", value: encodeAbapChar(name, 30, text) },
+      { name: "LANGU", value: encodeAbapChar(langu, 1, text) },
+      { name: "ALL_TYPES", value: encodeAbapChar("X", 1, text) },
+      // DDIF's default follows backend/runtime context. Always request the
+      // geometry used on this connection.
+      { name: "UCLEN", value: Buffer.of(text.characterBytes) },
     ],
   });
 }
@@ -77,22 +130,24 @@ function requiredScalar(
 function fieldText(
   row: Buffer,
   offset: number,
-  byteLength: number,
   characterLength: number,
+  text: RfcTextCodec,
 ): string {
   return decodeAbapChar(
-    row.subarray(offset, offset + byteLength),
+    row.subarray(offset, offset + characterLength * text.characterBytes),
     characterLength,
+    text,
   );
 }
 
 function numc(
   row: Buffer,
   offset: number,
-  byteLength: number,
+  digits: number,
   path: string,
+  text: RfcTextCodec,
 ): number {
-  const value = fieldText(row, offset, byteLength, byteLength / 2);
+  const value = fieldText(row, offset, digits, text);
   if (!/^\d+$/u.test(value)) {
     throw new Error(`${path} must contain NUMC digits`);
   }
@@ -108,18 +163,23 @@ interface DecodedDfiesField extends RfcStructureField {
 }
 
 /** Decode the stable DFIES prefix used by both 7.50 and 7.58. */
-export function decodeDdIfDfiesRow(value: Uint8Array): DecodedDfiesField {
+export function decodeDdIfDfiesRow(
+  value: Uint8Array,
+  text: RfcTextCodec = UNICODE_TEXT_CODEC,
+): DecodedDfiesField {
   if (!(value instanceof Uint8Array)) {
     throw new TypeError("DFIES row expects Uint8Array bytes");
   }
   const byteLength = intrinsicUint8ArrayByteLength(value);
+  const layout = ddicRowLayout(text);
   if (
-    byteLength < DFIES_MINIMUM_UNICODE_ROW_LENGTH ||
-    (byteLength & 1) !== 0
+    byteLength < layout.dfiesLength ||
+    byteLength % text.characterBytes !== 0
   ) {
     throw new RangeError(
-      `Unicode DFIES row must contain at least ` +
-        `${DFIES_MINIMUM_UNICODE_ROW_LENGTH} even bytes; received ${byteLength}`,
+      `DFIES row must contain at least ${layout.dfiesLength} ` +
+        `${text.characterBytes === 2 ? "even " : ""}bytes; ` +
+        `received ${byteLength}`,
     );
   }
   // Later releases append fields to DFIES. Only retain the stable prefix that
@@ -128,17 +188,23 @@ export function decodeDdIfDfiesRow(value: Uint8Array): DecodedDfiesField {
   const row = Buffer.from(
     intrinsicUint8ArrayView(value, "DFIES row").subarray(
       0,
-      DFIES_MINIMUM_UNICODE_ROW_LENGTH,
+      layout.dfiesLength,
     ),
   );
-  const tableName = fieldText(row, 0, 60, 30);
-  const fieldName = fieldText(row, 60, 60, 30);
-  const position = numc(row, 122, 8, "DFIES.POSITION");
-  const offset = numc(row, 130, 12, "DFIES.OFFSET");
-  const internalLength = numc(row, 334, 12, "DFIES.INTLEN");
-  const decimals = numc(row, 358, 12, "DFIES.DECIMALS");
-  const exid = fieldText(row, 378, 2, 1);
-  const componentType = fieldText(row, 1_072, 2, 1);
+  const tableName = fieldText(row, 0, 30, text);
+  const fieldName = fieldText(row, 30 * text.characterBytes, 30, text);
+  const position = numc(row, layout.position, 4, "DFIES.POSITION", text);
+  const offset = numc(row, layout.offset, 6, "DFIES.OFFSET", text);
+  const internalLength = numc(
+    row,
+    layout.internalLength,
+    6,
+    "DFIES.INTLEN",
+    text,
+  );
+  const decimals = numc(row, layout.decimals, 6, "DFIES.DECIMALS", text);
+  const exid = fieldText(row, layout.internalType, 1, text);
+  const componentType = fieldText(row, layout.componentType, 1, text);
   if (tableName.length === 0 || fieldName.length === 0 || exid.length !== 1) {
     throw new Error("DFIES row contains an empty table, field, or INTTYPE");
   }
@@ -160,28 +226,30 @@ export function decodeDdIfDfiesRow(value: Uint8Array): DecodedDfiesField {
 function x030lGeometry(
   value: Buffer,
   structureName: string,
+  text: RfcTextCodec,
 ): Readonly<{ byteLength: number; fieldCount: number }> {
-  if (value.byteLength < X030L_MINIMUM_UNICODE_LENGTH) {
+  const layout = ddicRowLayout(text);
+  if (value.byteLength < layout.x030lLength) {
     throw new RangeError(
       `DDIF_FIELDINFO_GET X030L_WA must contain at least ` +
-        `${X030L_MINIMUM_UNICODE_LENGTH} bytes`,
+        `${layout.x030lLength} bytes`,
     );
   }
-  const returnedName = fieldText(value, 0, 60, 30);
+  const returnedName = fieldText(value, 0, 30, text);
   if (returnedName !== structureName) {
     throw new Error(
       `DDIF_FIELDINFO_GET X030L_WA belongs to ${returnedName}; ` +
         `expected ${structureName}`,
     );
   }
-  const fieldCount = value.readUInt16BE(162);
-  const byteLength = value.readUInt32BE(164);
-  const tableType = fieldText(value, 172, 2, 1);
-  const unicodeCharacterBytes = value.readUInt8(248);
-  if (unicodeCharacterBytes !== 2) {
+  const fieldCount = value.readUInt16BE(layout.fieldCount);
+  const byteLength = value.readUInt32BE(layout.tableLength);
+  const tableType = fieldText(value, layout.tableType, 1, text);
+  const characterBytes = value.readUInt8(layout.characterWidth);
+  if (characterBytes !== text.characterBytes) {
     throw new Error(
-      `DDIF_FIELDINFO_GET selected unsupported Unicode width ` +
-        `${unicodeCharacterBytes}`,
+      `DDIF_FIELDINFO_GET selected unsupported character width ` +
+        `${characterBytes}`,
     );
   }
   if (fieldCount > MAX_DDIC_STRUCTURE_FIELDS) {
@@ -201,10 +269,15 @@ function x030lGeometry(
 export function decodeDdIfFieldInfoGetResult(
   structureName: string,
   fields: readonly CpicField[],
+  text: RfcTextCodec = UNICODE_TEXT_CODEC,
 ): RfcStructureDefinition {
   const name = metadataName(structureName, "structureName");
-  const result = decodeClassicRfcResult(fields);
-  const objectKind = decodeAbapChar(requiredScalar(result, "DDOBJTYPE"));
+  const result = decodeClassicRfcResult(fields, text);
+  const objectKind = decodeAbapChar(
+    requiredScalar(result, "DDOBJTYPE"),
+    undefined,
+    text,
+  );
   if (objectKind.length === 0) {
     throw new Error("DDIF_FIELDINFO_GET returned an initial DDOBJTYPE");
   }
@@ -214,7 +287,7 @@ export function decodeDdIfFieldInfoGetResult(
     );
   }
   const x030l = requiredScalar(result, "X030L_WA");
-  const geometry = x030lGeometry(x030l, name);
+  const geometry = x030lGeometry(x030l, name, text);
   const byteLength = geometry.byteLength;
   const table = result.tables.find((candidate) => candidate.name === "DFIES_TAB");
   if (table === undefined) {
@@ -231,7 +304,7 @@ export function decodeDdIfFieldInfoGetResult(
         `DFIES_TAB contains ${table.rows.length}`,
     );
   }
-  const decoded = table.rows.map((row) => decodeDdIfDfiesRow(row));
+  const decoded = table.rows.map((row) => decodeDdIfDfiesRow(row, text));
   const names = new Set<string>();
   let previousEnd = 0;
   const normalized: RfcStructureField[] = [];
@@ -286,5 +359,6 @@ export function decodeDdIfFieldInfoGetResult(
     name,
     byteLength,
     fields: Object.freeze(normalized),
+    ...(text.characterBytes === 1 ? { characterBytes: 1 as const } : {}),
   }), name);
 }

@@ -17,6 +17,7 @@ import {
   snapshotUint8Array,
 } from "./bytes.js";
 import { MAX_APPC_APPLICATION_DATA_FRAGMENT_LENGTH } from "./appc.js";
+import { UNICODE_TEXT_CODEC, type RfcTextCodec } from "./text-codec.js";
 import { assertUnicodeScalarText } from "../values/unicode-scalar.js";
 import { decodeSimpleCompressedRfcTableRow } from "./classic-rfc.js";
 import { decodeRecursiveXrfcParameterName } from "../values/recursive-xrfc.js";
@@ -26,6 +27,24 @@ import { decodeRecursiveXrfcParameterName } from "../values/recursive-xrfc.js";
 // 92d5d8f6e0a08ff7ac1580f461585cbde2a56939.
 
 export const DEFAULT_MAX_RFC_CALLBACKS_PER_CALL = 64;
+
+/** Unnamed control sent with callbacks; its meaning is not established. */
+const CALLBACK_UNRESOLVED_0133 = 0x0133;
+const CALLBACK_UNRESOLVED_0133_MAX_LENGTH = 4096;
+
+function isCallbackSessionControl(field: CpicField): boolean {
+  const byteLength = field.value.byteLength;
+  switch (field.tag) {
+    case CpicTag.LogonMarker:
+      return byteLength === 0;
+    case CpicTag.Session:
+      return byteLength === 16;
+    case CpicTag.Unresolved0420:
+      return byteLength === 4;
+    default:
+      return byteLength <= CALLBACK_UNRESOLVED_0133_MAX_LENGTH;
+  }
+}
 
 export interface RfcCallbackNamedValue {
   readonly name: string;
@@ -107,13 +126,13 @@ function decodeCallbackName(
   value: Uint8Array,
   path: string,
   maximum: number,
+  text: RfcTextCodec,
 ): string {
-  if ((intrinsicUint8ArrayByteLength(value) & 1) !== 0) {
+  if (intrinsicUint8ArrayByteLength(value) % text.characterBytes !== 0) {
     throw new Error(`${path} must contain an even number of UTF-16LE bytes`);
   }
-  const decoded = Buffer.from(
-    intrinsicUint8ArrayView(value, path),
-  ).toString("utf16le").replace(/[ \0]+$/u, "");
+  const decoded = text.decode(intrinsicUint8ArrayView(value, path), path)
+    .replace(/[ \0]+$/u, "");
   return callbackName(decoded, path, maximum);
 }
 
@@ -121,8 +140,9 @@ function encodeCallbackName(
   value: string,
   path: string,
   maximum: number,
+  text: RfcTextCodec,
 ): Buffer {
-  return Buffer.from(callbackName(value, path, maximum), "utf16le");
+  return text.encode(callbackName(value, path, maximum), path);
 }
 
 function callbackUint32(value: number, path: string): number {
@@ -318,6 +338,7 @@ export function isCpicRfcCallbackRequest(payload: Uint8Array): boolean {
 /** Decode one bounded inbound CUT request for callback dispatch. */
 export function decodeCpicRfcCallbackRequest(
   payload: Uint8Array,
+  text: RfcTextCodec = UNICODE_TEXT_CODEC,
 ): RfcCallbackRequest {
   if (!isCpicRfcCallbackRequest(payload)) {
     throw new Error("callback CUT request prefix is invalid");
@@ -351,17 +372,29 @@ export function decodeCpicRfcCallbackRequest(
           if (kernelRelease.length !== 0) {
             throw new Error("callback CUT request repeats its kernel release");
           }
-          kernelRelease = decodeCallbackName(field.value, "callback kernel release", 16);
+          kernelRelease = decodeCallbackName(field.value, "callback kernel release", 16, text);
           break;
         case CpicTag.Function:
           if (functionName !== undefined) {
             throw new Error("callback CUT request repeats its function name");
           }
-          functionName = decodeCallbackName(field.value, "callback function name", 40);
+          functionName = decodeCallbackName(field.value, "callback function name", 40, text);
           break;
         case CpicTag.CallContext:
           if (field.value.byteLength !== 0) {
             throw new Error("callback call-context control must be empty");
+          }
+          break;
+        // Session controls observed on callbacks from a kernel 7.22 partner.
+        // They carry no parameter data; only their shape is checked.
+        case CpicTag.LogonMarker:
+        case CpicTag.Session:
+        case CALLBACK_UNRESOLVED_0133:
+        case CpicTag.Unresolved0420:
+          if (!isCallbackSessionControl(field)) {
+            throw new Error(
+              `callback session control 0x${field.tag.toString(16).padStart(4, "0")} is malformed`,
+            );
           }
           break;
         case CpicTag.RequestedOutput: {
@@ -369,6 +402,7 @@ export function decodeCpicRfcCallbackRequest(
             field.value,
             "callback requested output name",
             30,
+            text,
           );
           if (requestedOutputs.includes(name)) {
             throw new Error(`callback CUT request repeats requested output ${name}`);
@@ -381,7 +415,7 @@ export function decodeCpicRfcCallbackRequest(
           if (valueField?.tag !== CpicTag.ParameterValue) {
             throw new Error("callback parameter name is not followed by its value");
           }
-          const name = decodeCallbackName(field.value, "callback import name", 30);
+          const name = decodeCallbackName(field.value, "callback import name", 30, text);
           if (names.has(name)) {
             throw new Error(`callback CUT request repeats input parameter ${name}`);
           }
@@ -398,7 +432,7 @@ export function decodeCpicRfcCallbackRequest(
           if (headerField?.tag !== CpicTag.TableHeader || headerField.value.byteLength !== 8) {
             throw new Error("callback table name is not followed by an eight-byte header");
           }
-          const name = decodeCallbackName(field.value, "callback table name", 30);
+          const name = decodeCallbackName(field.value, "callback table name", 30, text);
           if (names.has(name)) {
             throw new Error(`callback CUT request repeats input parameter ${name}`);
           }
@@ -695,6 +729,7 @@ function encodeCallbackEnvelope(fields: readonly CpicField[]): Buffer {
 export function encodeCpicRfcCallbackResponse(
   response: RfcCallbackResponse,
   requestedOutputs?: readonly string[],
+  text: RfcTextCodec = UNICODE_TEXT_CODEC,
 ): Buffer {
   const responseSnapshot = callbackRecord(
     response,
@@ -713,7 +748,7 @@ export function encodeCpicRfcCallbackResponse(
         );
       }
     }
-    return encodeCpicRfcCallbackException(exception);
+    return encodeCpicRfcCallbackException(exception, text);
   }
   const budget: CallbackResponseBudget = {
     retainedBytes: 0n,
@@ -775,7 +810,7 @@ export function encodeCpicRfcCallbackResponse(
     fields.push(
       {
         tag: CpicTag.ParameterName,
-        value: encodeCallbackName(entry.name, "callback export name", 30),
+        value: encodeCallbackName(entry.name, "callback export name", 30, text),
       },
       { tag: CpicTag.ParameterValue, value: entry.value },
     );
@@ -787,7 +822,7 @@ export function encodeCpicRfcCallbackResponse(
     fields.push(
       {
         tag: CpicTag.TableName,
-        value: encodeCallbackName(table.name, "callback table name", 30),
+        value: encodeCallbackName(table.name, "callback table name", 30, text),
       },
       { tag: CpicTag.TableHeader, value: header },
       ...table.rows.map((row) => ({ tag: CpicTag.TableCompr, value: row })),
@@ -818,11 +853,19 @@ export function encodeCpicRfcCallbackResponse(
 }
 
 /** Encode a declared callback exception such as FU_NOT_FOUND. */
-export function encodeCpicRfcCallbackException(exceptionKey: string): Buffer {
+export function encodeCpicRfcCallbackException(
+  exceptionKey: string,
+  text: RfcTextCodec = UNICODE_TEXT_CODEC,
+): Buffer {
   return encodeCallbackEnvelope([
     {
       tag: CpicTag.AbapExceptionKey,
-      value: encodeCallbackName(exceptionKey, "callback exception key", 30),
+      value: encodeCallbackName(
+        exceptionKey,
+        "callback exception key",
+        30,
+        text,
+      ),
     },
     { tag: CpicTag.End, value: Buffer.alloc(0) },
   ]);

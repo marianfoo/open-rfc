@@ -51,6 +51,13 @@ export type ScriptedRegularRfcReply =
       readonly final: ScriptedRfcDataReply;
       readonly inspectResponse?: (response: Buffer, index: number) => void;
     }
+  | {
+      /** Send a reply in fragments, held until requested unless `unasked`. */
+      readonly kind: "fragments";
+      readonly unasked?: boolean;
+      readonly data: Uint8Array;
+      readonly fragmentByteLength: number;
+    }
   | { readonly kind: "close" }
   | { readonly kind: "silence" };
 
@@ -64,6 +71,8 @@ export interface ScriptedRfcGeneration {
   readonly logonStatus?: number;
   /** Raw initial CPIC response override for malformed-envelope tests. */
   readonly logonResponse?: Uint8Array;
+  /** Flag byte of the periodic synchronous-send acknowledgement. */
+  readonly barrierInfo4?: number;
   /** Inspect the exact initial CPIC request carried by the APPC data record. */
   readonly inspectInitialLogon?: (request: Buffer) => void;
   readonly replies?: readonly ScriptedRegularRfcReply[];
@@ -79,6 +88,8 @@ interface GenerationState {
   barrierCount: number;
   streamedApplicationBytes: number;
   streamedDataOrdinal: number | undefined;
+  receiveRequestCount: number;
+  heldFragments: Buffer[];
   pendingCallbacks?: {
     readonly requests: readonly Uint8Array[];
     readonly final: ScriptedRfcDataReply;
@@ -167,6 +178,10 @@ export class ScriptedRfcPeer {
     return this.#states[generation]?.barrierCount ?? 0;
   }
 
+  receiveRequestCount(generation: number): number {
+    return this.#states[generation]?.receiveRequestCount ?? 0;
+  }
+
   streamedApplicationBytes(generation: number): number {
     return this.#states[generation]?.streamedApplicationBytes ?? 0;
   }
@@ -190,6 +205,8 @@ export class ScriptedRfcPeer {
       barrierCount: 0,
       streamedApplicationBytes: 0,
       streamedDataOrdinal: undefined,
+      receiveRequestCount: 0,
+      heldFragments: [],
     };
     this.#states[index] = state;
     this.#sockets.add(socket);
@@ -225,6 +242,19 @@ export class ScriptedRfcPeer {
       return;
     }
     if (reply.kind === "silence") return;
+    if (reply.kind === "fragments") {
+      const data = Buffer.from(reply.data);
+      for (let at = 0; at < data.byteLength; at += reply.fragmentByteLength) {
+        state.heldFragments.push(
+          data.subarray(at, at + reply.fragmentByteLength),
+        );
+      }
+      this.#sendHeldFragment(socket, state, AppcFunction.SapSend, reply.unasked);
+      while (reply.unasked === true && state.heldFragments.length > 0) {
+        this.#sendHeldFragment(socket, state, AppcFunction.Receive, true);
+      }
+      return;
+    }
     if (reply.kind === "callbacks") {
       if (reply.requests.length === 0) {
         throw new Error("scripted callback reply needs at least one request");
@@ -244,6 +274,24 @@ export class ScriptedRfcPeer {
       return;
     }
     this.#sendDataReply(socket, state, reply);
+  }
+
+  #sendHeldFragment(
+    socket: Socket,
+    state: GenerationState,
+    functionCode: AppcFunction.SapSend | AppcFunction.Receive,
+    unasked = false,
+  ): void {
+    const data = state.heldFragments.shift()!;
+    this.#write(socket, encodeIncomingAppcDataRecord({
+      functionCode,
+      info4: unasked ? 2 : 0,
+      isFinal: state.heldFragments.length === 0,
+      conversationId: state.conversationId,
+      communicationIndex: 0,
+      connectionIndex: state.connectionIndex,
+      data,
+    }));
   }
 
   #sendDataReply(
@@ -401,11 +449,31 @@ export class ScriptedRfcPeer {
           sequenceNumber: 0,
           communicationIndex: 0,
           connectionIndex: state.connectionIndex,
-          info4: 2,
+          info4: state.script.barrierInfo4 ?? 2,
           isFinal: false,
           data: Buffer.alloc(0),
         }, { bufferCapacity: 0 }));
       }
+      return;
+    }
+    if (
+      header.functionCode === AppcFunction.Receive &&
+      state.heldFragments.length > 0
+    ) {
+      const operation = decodeAppcAsyncDataInfo(
+        payload.subarray(48, APPC_RECORD_HEADER_LENGTH),
+      );
+      if (
+        payload.byteLength !== APPC_RECORD_HEADER_LENGTH ||
+        header.info !== 1 ||
+        header.vector !== 0 ||
+        operation.dataLength !== 28_000 ||
+        operation.connectionIndex !== state.connectionIndex
+      ) {
+        throw new Error("scripted RFC peer received an invalid fragment request");
+      }
+      state.receiveRequestCount += 1;
+      this.#sendHeldFragment(socket, state, AppcFunction.Receive);
       return;
     }
     if (header.functionCode === AppcFunction.Receive) {

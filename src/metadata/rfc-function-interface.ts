@@ -1,15 +1,16 @@
 import {
-  RFC_FUNINT_UNICODE_ROW_LENGTH,
   decodeAbapChar,
   decodeClassicRfcResult,
   decodeRfcFunintRow,
   encodeAbapChar,
+  rfcFunintRowLength,
   type RfcFunintParameter,
 } from "../protocol/classic-rfc.js";
 import {
   encodeCpicCutFunctionRequest,
   type CpicField,
 } from "../protocol/cpic.js";
+import { UNICODE_TEXT_CODEC, type RfcTextCodec } from "../protocol/text-codec.js";
 
 const FUNCTION_INTERFACE_OUTPUTS = [
   "REMOTE_BASXML_SUPPORTED",
@@ -30,13 +31,17 @@ export interface RfcFunctionInterface {
 }
 
 /** Build the classic metadata bootstrap call without requiring prior metadata. */
-export function buildRfcGetFunctionInterfaceRequest(functionName: string): Buffer {
+export function buildRfcGetFunctionInterfaceRequest(
+  functionName: string,
+  text: RfcTextCodec = UNICODE_TEXT_CODEC,
+): Buffer {
   return encodeCpicCutFunctionRequest({
+    text,
     functionName: "RFC_GET_FUNCTION_INTERFACE",
     requestedOutputs: FUNCTION_INTERFACE_OUTPUTS,
     imports: [
-      { name: "FUNCNAME", value: encodeAbapChar(functionName, 30) },
-      { name: "NONE_UNICODE_LENGTH", value: encodeAbapChar("X", 1) },
+      { name: "FUNCNAME", value: encodeAbapChar(functionName, 30, text) },
+      { name: "NONE_UNICODE_LENGTH", value: encodeAbapChar("X", 1, text) },
     ],
   });
 }
@@ -52,8 +57,8 @@ function requiredScalar(
   return result.value;
 }
 
-function flag(value: Uint8Array, name: string): boolean {
-  const decoded = decodeAbapChar(value, 1);
+function flag(value: Uint8Array, name: string, text: RfcTextCodec): boolean {
+  const decoded = decodeAbapChar(value, 1, text);
   if (decoded !== "" && decoded !== "X") {
     throw new Error(`${name} contains unsupported flag value ${decoded}`);
   }
@@ -64,8 +69,9 @@ function flag(value: Uint8Array, name: string): boolean {
 export function decodeRfcFunctionInterfaceResult(
   functionName: string,
   fields: readonly CpicField[],
+  text: RfcTextCodec = UNICODE_TEXT_CODEC,
 ): RfcFunctionInterface {
-  const result = decodeClassicRfcResult(fields);
+  const result = decodeClassicRfcResult(fields, text);
   const params = result.tables.find((table) => table.name === "PARAMS");
   if (params === undefined) {
     throw new Error("RFC_GET_FUNCTION_INTERFACE response lacks PARAMS table");
@@ -77,10 +83,11 @@ export function decodeRfcFunctionInterfaceResult(
   // still refused. This replaces an explicit 402/404 exception that only held
   // for an empty table; a populated table on the same release would have
   // failed every metadata lookup.
-  if (params.rowByteLength < RFC_FUNINT_UNICODE_ROW_LENGTH) {
+  const minimumRowLength = rfcFunintRowLength(text);
+  if (params.rowByteLength < minimumRowLength) {
     throw new Error(
       `RFC_GET_FUNCTION_INTERFACE PARAMS row width is ${params.rowByteLength}; ` +
-        `expected at least ${RFC_FUNINT_UNICODE_ROW_LENGTH}`,
+        `expected at least ${minimumRowLength}`,
     );
   }
   const resumableExceptions = result.tables.find(
@@ -92,7 +99,7 @@ export function decodeRfcFunctionInterfaceResult(
     );
   }
 
-  const rows = params.rows.map((row) => decodeRfcFunintRow(row));
+  const rows = params.rows.map((row) => decodeRfcFunintRow(row, text));
   const parameters = rows
     .filter((parameter) => parameter.parameterClass !== "X")
     .map((parameter) => Object.freeze(parameter));
@@ -104,14 +111,17 @@ export function decodeRfcFunctionInterfaceResult(
     remoteBasxmlSupported: flag(
       requiredScalar(result.scalars, "REMOTE_BASXML_SUPPORTED"),
       "REMOTE_BASXML_SUPPORTED",
+      text,
     ),
     remoteCall: decodeAbapChar(
       requiredScalar(result.scalars, "REMOTE_CALL"),
       1,
+      text,
     ),
     updateTask: flag(
       requiredScalar(result.scalars, "UPDATE_TASK"),
       "UPDATE_TASK",
+      text,
     ),
     parameters: Object.freeze(parameters),
     exceptions: Object.freeze(exceptions),

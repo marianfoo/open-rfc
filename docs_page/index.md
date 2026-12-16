@@ -30,8 +30,10 @@ or long soaks.
 The 0.x line has no production SLA. It is not a complete SAP NW RFC SDK
 replacement or a claim that every node-rfc or CAP topology works. SNC, SSO
 modes other than the documented MYSAPSSO2 preview, X.509, server mode, tRFC,
-qRFC, bgRFC, non-Unicode partners, and several specialized transports remain
-unsupported until a later release explicitly includes them.
+qRFC, bgRFC, double-byte and MDMP non-Unicode partners, and several specialized
+transports remain unsupported until a later release explicitly includes them.
+[Single-byte non-Unicode partners](routes.md#non-unicode-partners-preview) are a
+preview.
 
 A source checkout or locally packed tarball is not automatically a published
 release. Use only an exact version whose GitHub Release, npm metadata, artifact

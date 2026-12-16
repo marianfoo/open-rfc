@@ -22,8 +22,10 @@ See [SAP's LANG parameter reference](https://help.sap.com/saphelp_snc700_ehp04/h
 
 A valid language key does not guarantee the backend permits logon in that
 language. Such a rejection is reported as `RFC_LOGON_FAILURE`, not retried.
-Early single-byte logon error text currently supports ASCII only; unsupported
-encodings still fail closed. Ordinary Unicode RFC responses are unchanged.
+When a Unicode partner rejects a logon early with single-byte text, only ASCII
+is supported and other encodings fail closed. A
+[non-Unicode partner](routes.md#non-unicode-partners-preview) uses its own code
+page instead. Ordinary Unicode RFC responses are unchanged.
 
 ```js
 const connectionParameters = {

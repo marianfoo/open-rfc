@@ -10,12 +10,14 @@ import {
   encodeCpicCutFunctionRequest,
   type CpicField,
 } from "../protocol/cpic.js";
+import { UNICODE_TEXT_CODEC, type RfcTextCodec } from "../protocol/text-codec.js";
 
 // Included and appended DDIC structures can repeat or skip RFC_FIELDS
 // POSITION values. This normalization follows the Apache-2.0 open-rfc-go
 // correction at commit 92d5d8f6e0a08ff7ac1580f461585cbde2a56939.
 
 export const RFC_FIELDS_UNICODE_ROW_LENGTH = 138;
+export const RFC_FIELDS_SINGLE_BYTE_ROW_LENGTH = 77;
 const MAX_RFC_STRUCTURE_FIELDS = 20_000;
 
 export interface RfcStructureField {
@@ -32,45 +34,78 @@ export interface RfcStructureDefinition {
   readonly name: string;
   readonly byteLength: number;
   readonly fields: readonly RfcStructureField[];
+  /**
+   * Bytes per ABAP character in this geometry. Omitted for the two-byte
+   * Unicode layout; a non-Unicode partner's layout is marked explicitly
+   * because its offsets cannot be derived from the Unicode ones.
+   */
+  readonly characterBytes?: 1 | 2;
+}
+
+/** Character width of one structure layout. */
+export function structureCharacterBytes(
+  definition: RfcStructureDefinition,
+): 1 | 2 {
+  return definition.characterBytes ?? 2;
+}
+
+function rfcFieldsRowLength(text: RfcTextCodec): number {
+  return text.characterBytes === 1
+    ? RFC_FIELDS_SINGLE_BYTE_ROW_LENGTH
+    : RFC_FIELDS_UNICODE_ROW_LENGTH;
 }
 
 /** Build the classic structure-metadata bootstrap call. */
 export function buildRfcGetStructureDefinitionRequest(
   structureName: string,
+  text: RfcTextCodec = UNICODE_TEXT_CODEC,
 ): Buffer {
   return encodeCpicCutFunctionRequest({
+    text,
     functionName: "RFC_GET_STRUCTURE_DEFINITION",
     requestedOutputs: ["TABLENGTH", "FIELDS"],
-    imports: [{ name: "TABNAME", value: encodeAbapChar(structureName, 30) }],
+    imports: [
+      { name: "TABNAME", value: encodeAbapChar(structureName, 30, text) },
+    ],
   });
 }
 
 /**
- * Decode one Unicode RFC_FIELDS bootstrap row.
+ * Decode one RFC_FIELDS bootstrap row.
  *
  * As with RFC_FUNINT, the row width belongs to the peer's release rather than
  * to the wire format, so bound it below by the stable prefix this decoder
  * consumes and ignore appended fields. A short row is still refused.
  */
-export function decodeRfcFieldsRow(value: Uint8Array): RfcStructureField {
-  if (value.byteLength < RFC_FIELDS_UNICODE_ROW_LENGTH) {
+export function decodeRfcFieldsRow(
+  value: Uint8Array,
+  text: RfcTextCodec = UNICODE_TEXT_CODEC,
+): RfcStructureField {
+  const minimumRowLength = rfcFieldsRowLength(text);
+  if (value.byteLength < minimumRowLength) {
     throw new RangeError(
-      `Unicode RFC_FIELDS row must contain at least ${RFC_FIELDS_UNICODE_ROW_LENGTH} ` +
+      `RFC_FIELDS row must contain at least ${minimumRowLength} ` +
         `bytes; received ${value.byteLength}`,
     );
   }
   const reader = new CheckedByteReader(
-    value.subarray(0, RFC_FIELDS_UNICODE_ROW_LENGTH),
+    value.subarray(0, minimumRowLength),
     "RFC_FIELDS row",
   );
+  const character = (name: string, length: number): string =>
+    decodeAbapChar(
+      reader.readBytes(length * text.characterBytes, name),
+      length,
+      text,
+    );
   const field = {
-    tableName: decodeAbapChar(reader.readBytes(60, "TABNAME"), 30),
-    fieldName: decodeAbapChar(reader.readBytes(60, "FIELDNAME"), 30),
+    tableName: character("TABNAME", 30),
+    fieldName: character("FIELDNAME", 30),
     position: reader.readInt32LE("POSITION"),
     offset: reader.readInt32LE("OFFSET"),
     internalLength: reader.readInt32LE("INTLENGTH"),
     decimals: reader.readInt32LE("DECIMALS"),
-    exid: decodeAbapChar(reader.readBytes(2, "EXID"), 1),
+    exid: character("EXID", 1),
   };
   reader.finish();
   if (field.tableName.length === 0 || field.fieldName.length === 0) {
@@ -105,8 +140,9 @@ function requiredScalar(
 export function detectRfcStructureDefinitionRowName(
   queriedName: string,
   fields: readonly CpicField[],
+  text: RfcTextCodec = UNICODE_TEXT_CODEC,
 ): string | undefined {
-  const result = decodeClassicRfcResult(fields);
+  const result = decodeClassicRfcResult(fields, text);
   const fieldTable = result.tables.find((table) => table.name === "FIELDS");
   if (fieldTable === undefined || fieldTable.rows.length === 0) return undefined;
   if (fieldTable.rows.length > MAX_RFC_STRUCTURE_FIELDS) {
@@ -118,7 +154,7 @@ export function detectRfcStructureDefinitionRowName(
 
   let rowName: string | undefined;
   for (const row of fieldTable.rows) {
-    const field = decodeRfcFieldsRow(row);
+    const field = decodeRfcFieldsRow(row, text);
     if (rowName === undefined) rowName = field.tableName;
     else if (field.tableName !== rowName) {
       throw new Error(
@@ -134,11 +170,12 @@ export function detectRfcStructureDefinitionRowName(
 export function decodeRfcStructureDefinitionResult(
   structureName: string,
   fields: readonly CpicField[],
+  text: RfcTextCodec = UNICODE_TEXT_CODEC,
 ): RfcStructureDefinition {
   for (let index = 0; index < fields.length; index += 1) {
     const field = fields[index]!;
     if (field.tag !== CpicTag.TableName) continue;
-    if (decodeAbapChar(field.value) !== "FIELDS") continue;
+    if (decodeAbapChar(field.value, undefined, text) !== "FIELDS") continue;
     const header = fields[index + 1];
     if (header?.tag !== CpicTag.TableHeader) continue;
     const { rowCount } = decodeRfcTableHeader(header.value);
@@ -149,7 +186,7 @@ export function decodeRfcStructureDefinitionResult(
       );
     }
   }
-  const result = decodeClassicRfcResult(fields);
+  const result = decodeClassicRfcResult(fields, text);
   const lengthValue = requiredScalar(result, "TABLENGTH");
   if (lengthValue.byteLength !== 4) {
     throw new Error("RFC_GET_STRUCTURE_DEFINITION TABLENGTH must be INT4");
@@ -162,14 +199,15 @@ export function decodeRfcStructureDefinitionResult(
   if (fieldTable === undefined) {
     throw new Error("RFC_GET_STRUCTURE_DEFINITION response lacks FIELDS table");
   }
-  if (fieldTable.rowByteLength < RFC_FIELDS_UNICODE_ROW_LENGTH) {
+  const minimumRowLength = rfcFieldsRowLength(text);
+  if (fieldTable.rowByteLength < minimumRowLength) {
     throw new Error(
       `RFC_GET_STRUCTURE_DEFINITION FIELDS row width is ` +
-        `${fieldTable.rowByteLength}; expected at least ${RFC_FIELDS_UNICODE_ROW_LENGTH}`,
+        `${fieldTable.rowByteLength}; expected at least ${minimumRowLength}`,
     );
   }
   const decodedFields = fieldTable.rows.map((row, index) => {
-    const field = decodeRfcFieldsRow(row);
+    const field = decodeRfcFieldsRow(row, text);
     return {
       ...field,
       // POSITION is informational for included/append components and is not
@@ -210,5 +248,6 @@ export function decodeRfcStructureDefinitionResult(
     fields: Object.freeze(
       decodedFields.map((field) => Object.freeze(field)),
     ),
+    ...(text.characterBytes === 1 ? { characterBytes: 1 as const } : {}),
   });
 }

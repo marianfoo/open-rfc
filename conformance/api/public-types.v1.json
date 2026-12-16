@@ -43,17 +43,17 @@
     "sha256": "3ced4556246b40fe4de22316ab1da7b6ae65ea0183a6a1d62e59fe08d293a041"
   },
   "subpathExportManifests": [],
-  "declarationCount": 70,
+  "declarationCount": 71,
   "declarations": [
     {
       "path": "dist/src/client/classic-invocation.d.ts",
-      "bytes": 4400,
-      "sha256": "043b1f522e8302103d014861ef237916d51c2d2c3897e46201ebd60f37d7adb5"
+      "bytes": 4572,
+      "sha256": "533a491b6e0edd7943bac5a77061d738cad28f55067ff3596b994e132e439c31"
     },
     {
       "path": "dist/src/client/direct-cpic-session.d.ts",
-      "bytes": 10016,
-      "sha256": "6716fadf5c2337bd8d79de523e8bf1184657c227654ce58fb3f2114d9273daa8"
+      "bytes": 10203,
+      "sha256": "eb6ef07dbf8761681c46b5a7dcb591a86be3c2feee1219216acc9f62e417bb9a"
     },
     {
       "path": "dist/src/client/rfc-errors.d.ts",
@@ -103,7 +103,7 @@
     {
       "path": "dist/src/compat/modern-metadata.d.ts",
       "bytes": 1829,
-      "sha256": "ef27fd2855c2cac9efdc71b5bf00461c1e02fc7ae11f52db8f9a504f97975565"
+      "sha256": "861e9724abd095d0e96ba12e1b2b0071073e5320057991a19adc5e0d9b7f28f0"
     },
     {
       "path": "dist/src/compat/node-rfc-client.d.ts",
@@ -187,8 +187,8 @@
     },
     {
       "path": "dist/src/metadata/ddif-fieldinfo.d.ts",
-      "bytes": 800,
-      "sha256": "a2e121d29ae8481c109355983ea981d98b8ca68822f5d73c1fde7fd710f254e0"
+      "bytes": 926,
+      "sha256": "1ccad6ee05e23f5a54f456af439760ba01eac6542b8ade9a453891c78e0432e7"
     },
     {
       "path": "dist/src/metadata/immutable-map.d.ts",
@@ -212,18 +212,18 @@
     },
     {
       "path": "dist/src/metadata/rfc-function-interface.d.ts",
-      "bytes": 835,
-      "sha256": "843540e337d478c779ca1d7aecbe545fd59c6cbd037c2c0fad1c3aead9aeaddb"
+      "bytes": 940,
+      "sha256": "c314b66dcb3541484932052bb3063bf2f14917ad874c5cfaf5f7d9b3a90af45a"
     },
     {
       "path": "dist/src/metadata/rfc-metadata-get.d.ts",
-      "bytes": 4445,
-      "sha256": "a3b93a1d97f7d3c84883a19e4b78acee22e315a72d4217920ef93bd193d69e6f"
+      "bytes": 4866,
+      "sha256": "691577210b190d187dd6622a931a607a59522d67c8935bb2af0e4f294298a6d3"
     },
     {
       "path": "dist/src/metadata/rfc-structure-definition.d.ts",
-      "bytes": 1540,
-      "sha256": "99d4c2908d65e226d12bbc0a4dc447dc84b50da1be9bc75db8f2dfb852ff3a2e"
+      "bytes": 2151,
+      "sha256": "8c87b18b332fe7fddb5ee513123df5d2e9dd194d43964d4070b5de42f6fe08f0"
     },
     {
       "path": "dist/src/pool/connection-pool-runtime.d.ts",
@@ -232,8 +232,8 @@
     },
     {
       "path": "dist/src/protocol/appc.d.ts",
-      "bytes": 14682,
-      "sha256": "894e588130ae4b86612586d55679f2e8c7399bcdf8e41a13465277cabc99484f"
+      "bytes": 15551,
+      "sha256": "02422c904686692b5ec8070d6524ef81c34cce1ad4eea6d04a5ecc31c6db3d36"
     },
     {
       "path": "dist/src/protocol/bytes.d.ts",
@@ -242,13 +242,13 @@
     },
     {
       "path": "dist/src/protocol/classic-rfc.d.ts",
-      "bytes": 4669,
-      "sha256": "bc5e42275a190382860ae1bd611e16ab961cc70f7443fce570896f0b0f6a7815"
+      "bytes": 5031,
+      "sha256": "e9ca22e386370d72780ac59d12112e2c0e960ffdd421464d617b597f02eaa449"
     },
     {
       "path": "dist/src/protocol/cpic.d.ts",
-      "bytes": 10219,
-      "sha256": "ff6e4e15188888229356bf642c601ab24fcf348753a44dff6f150a83fba4a0d9"
+      "bytes": 10538,
+      "sha256": "f8cad4867f862650a3913df993d82fdd675c67644586cbb319775c19aac2029c"
     },
     {
       "path": "dist/src/protocol/fast-serializer.d.ts",
@@ -287,18 +287,23 @@
     },
     {
       "path": "dist/src/protocol/rfc-callback.d.ts",
-      "bytes": 3216,
-      "sha256": "d94ceb5678a9272dc432e0300de3df30bd0a3145b0e4dab2d00ed2ea32187fd1"
+      "bytes": 3332,
+      "sha256": "c3651fc62b9c595a2596c45c7bb3660b374f21d256939fa2870b216bdf6373ae"
     },
     {
       "path": "dist/src/protocol/rfc-error-envelope.d.ts",
-      "bytes": 4750,
-      "sha256": "5dc17dc4a4364e4fadf2ac063d0e565b185e4ab3f64263788062e07281c4c225"
+      "bytes": 4915,
+      "sha256": "d160c82c33f354727553ec2461bbdf1b81aefe298e6d7e54def93aeb1ef07df6"
     },
     {
       "path": "dist/src/protocol/rfcpro.d.ts",
       "bytes": 1019,
       "sha256": "e823c19842bbbf788003e73945adf02ff0d7bff1b6d2c2de03bf62ec05569639"
+    },
+    {
+      "path": "dist/src/protocol/text-codec.d.ts",
+      "bytes": 1024,
+      "sha256": "1b92c569ff5012cafd2e53b4182af4c42ed907d1d156a406b77649ccf446c3bf"
     },
     {
       "path": "dist/src/transport/connectivity-socks5-ni.d.ts",
@@ -347,8 +352,8 @@
     },
     {
       "path": "dist/src/values/classic-structure.d.ts",
-      "bytes": 1694,
-      "sha256": "b7469913c20412e85a3af91b4c5f4eb23e952591d52d8486ca73a55dfee334b5"
+      "bytes": 2067,
+      "sha256": "2fb07e08a8d8a90611be5d7b893248f2a4e42e28ffe493000434f8df98c29ce1"
     },
     {
       "path": "dist/src/values/classic-temporal.d.ts",
@@ -358,7 +363,7 @@
     {
       "path": "dist/src/values/classic-xrfc.d.ts",
       "bytes": 3356,
-      "sha256": "883a7410ae5757410ae789444a38cefb3f09946d1bd5ff6b9f1d100a7b4c4d43"
+      "sha256": "62c2a9045f518df6eab16857fe66360ebb87187781f7e91401669e07cfcfb9aa"
     },
     {
       "path": "dist/src/values/decimal-float.d.ts",
@@ -396,5 +401,5 @@
       "sha256": "3f7281a9719647b7faeb0c15cd021310eb4ddec4269c379380813dd129db7859"
     }
   ],
-  "aggregateSha256": "99c945ec6dbfb962d7b28dc1bf02fea2c6dcbbf846e1a1e17c4236a23eb6a78c"
+  "aggregateSha256": "decfb487852de728298670414da3ab8ab8bc8380cb33310dd1ce402fcfeb6930"
 }

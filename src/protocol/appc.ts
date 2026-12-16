@@ -13,6 +13,14 @@ export const APPC_EXTENDED_INITIALIZE_OPTIONS_LENGTH = 341;
 export const APPC_INITIALIZE_PARAMETERS_LENGTH = 373;
 export const APPC_PARTNER_PARAMETERS_LENGTH = 144;
 export const APPC_VECTOR_END_OF_MESSAGE = 0x04;
+/** The record belongs to a synchronous function: its sender waits for the peer. */
+export const APPC_INFO_SYNCHRONOUS = 0x01;
+/**
+ * Set by partners that send every reply fragment unasked (observed on
+ * SAP_BASIS 758). A kernel 7.22 partner leaves it clear and holds each further
+ * fragment until the client asks for it.
+ */
+export const APPC_INFO4_UNREQUESTED_FRAGMENTS = 0x02;
 /** Fixed SAP parameter tail carried by a compact F_SAP_SEND record. */
 export const APPC_FINAL_SAP_PARAMETER_LENGTH = 8;
 /** Largest admitted STSEND/F_ASEND_DATA application slice. */
@@ -1475,6 +1483,35 @@ export function encodeAppcDataRecord(input: AppcDataRecordInput): Buffer {
   );
 }
 
+/** Whether the partner waits for a request before sending the next fragment. */
+export function isAppcFragmentHeldByPartner(header: AppcHeader): boolean {
+  return (header.info & APPC_INFO_SYNCHRONOUS) !== 0 &&
+    (header.info4 & APPC_INFO4_UNREQUESTED_FRAGMENTS) === 0;
+}
+
+/**
+ * Encode the empty synchronous F_RECEIVE with which a client asks for the next
+ * fragment of an unfinished reply.
+ */
+export function encodeAppcReceiveRequest(input: {
+  readonly conversationId: Uint8Array;
+  readonly communicationIndex: number;
+  readonly connectionIndex: number;
+}): Buffer {
+  return encodeAppcRecord(
+    AppcFunction.Receive,
+    { conversationId: input.conversationId, info: APPC_INFO_SYNCHRONOUS },
+    encodeAppcAsyncDataInfo(
+      MAX_APPC_APPLICATION_DATA_FRAGMENT_LENGTH,
+      input.communicationIndex,
+      input.connectionIndex,
+    ),
+    0,
+    Buffer.alloc(0),
+    "APPC receive request",
+  );
+}
+
 function encodeAppcRecord(
   functionCode: AppcFunction,
   input: AppcRecordHeaderInput,
@@ -1585,7 +1622,11 @@ export class AppcClientSetupStateMachine {
       (this.#state === "send-continuation" &&
         (functionCode === AppcFunction.AsyncSendData ||
           functionCode === AppcFunction.SendData ||
-          functionCode === AppcFunction.Receive));
+          functionCode === AppcFunction.Receive)) ||
+      // Asking for the next reply fragment leaves the response pending.
+      (this.#state === "response-pending" &&
+        functionCode === AppcFunction.Receive &&
+        !isFinalDataRecord);
     if (!allowed) {
       throw new Error(
         `cannot send ${functionName(functionCode)} while APPC client is ${this.#state}`,
@@ -1746,7 +1787,8 @@ export function decodeAppcSynchronousSendAcknowledgement(
     header.time !== 0 ||
     header.info3 !== 0 ||
     header.timeout !== 0 ||
-    header.info4 !== 2 ||
+    // 2 in the captured Unicode evidence, 0 from a kernel 7.22 partner.
+    (header.info4 !== 2 && header.info4 !== 0) ||
     header.sequenceNumber !== 0 ||
     header.info !== 1 ||
     header.vector !== 0 ||

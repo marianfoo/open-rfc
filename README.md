@@ -244,8 +244,12 @@ npm record identify the released source and package.
   normalized function metadata explicitly reports no basXML support. Functions
   with basXML support or unknown capability still require a live serializer
   decision; basXML-required calls remain unsupported.
-- SNC, other SSO mechanisms, X.509, non-Unicode/MDMP partners, registered server
-  mode, Throughput, tRFC, qRFC, bgRFC, basXML, compression, and complete NW RFC
+- Single-byte non-Unicode partners are an implemented preview for classic
+  calls. The gateway's code page decides it; no parameter is needed. Only SAP
+  code page 1100 (ISO 8859-1) has been tried against a live system. See
+  [Non-Unicode partners](docs_page/routes.md#non-unicode-partners-preview).
+- SNC, other SSO mechanisms, X.509, double-byte non-Unicode and MDMP partners,
+  big-endian Unicode (code page 4102), registered server mode, Throughput, tRFC, qRFC, bgRFC, basXML, compression, and complete NW RFC
   SDK parity are not supported.
 
 The package summary is intentionally narrow: unknown or unavailable provider

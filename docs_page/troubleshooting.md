@@ -13,6 +13,8 @@
 | `RFC_NO_AUTHORITY` | Authenticated but missing RFM/metadata authorization | Compare the exact `S_RFC` allowlist; do not grant a wildcard. |
 | Unknown RFM or missing metadata | Release/fixture mismatch or metadata denial | Verify the RFM is active and remote-enabled, then test metadata separately. |
 | Value/type rejection | Metadata or JavaScript representation | Compare casing, direction, length, decimals, and nested shape. |
+| `partner code page … is not supported` | Double-byte or big-endian partner | See [Non-Unicode partners](routes.md#non-unicode-partners-preview); no parameter changes the partner's code page. |
+| `SAP code page … cannot represent` a character | Text outside a non-Unicode partner's character set | Change the value; nothing was sent and the connection stays usable. |
 | Callback receives `FU_NOT_FOUND` | No exact handler name is configured | Match the ABAP callback RFM name exactly; do not add a catch-all handler. |
 | Callback closes the session | Unconfigured callback, malformed framing, asynchronous handler, or callback limit | Verify `clientOptions.callbacks`, keep handlers synchronous, and inspect only redacted structural diagnostics. |
 | Timeout/cancel after send | Ambiguous business outcome | Retire the connection and reconcile; never replay automatically. |
