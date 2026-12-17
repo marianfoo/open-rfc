@@ -18,6 +18,7 @@ import {
 } from "./rfc-error-envelope.js";
 import { scrambleRfcPassword } from "./password-scramble.js";
 import { encodeRfcLogonTicket } from "./logon-ticket.js";
+import { UNICODE_TEXT_CODEC, type RfcTextCodec } from "./text-codec.js";
 
 export const DEFAULT_MAX_CPIC_FIELD_LENGTH = 256 * 1024 * 1024;
 export const DEFAULT_MAX_CPIC_FIELD_CHAIN_LENGTH = 256 * 1024 * 1024;
@@ -208,6 +209,7 @@ type InitialCpicLogonParseStage =
   | "field-chain"
   | "trailer"
   | "protocol"
+  | "code-page"
   | "error-preamble"
   | "error-envelope"
   | "structural";
@@ -341,6 +343,8 @@ export interface CpicFunctionRequestInput {
   readonly sessionId: Uint8Array;
   readonly kernelRelease?: string;
   readonly maximumRfcPacketSize?: number;
+  /** Partner text encoding for names. Defaults to Unicode. */
+  readonly text?: RfcTextCodec;
 }
 
 export interface CpicCutFunctionRequestInput {
@@ -362,6 +366,8 @@ export interface CpicCutFunctionRequestInput {
   }>;
   readonly kernelRelease?: string;
   readonly maximumRfcPacketSize?: number;
+  /** Partner text encoding for names. Defaults to Unicode. */
+  readonly text?: RfcTextCodec;
 }
 
 export interface DecodedCpicFunctionResponse {
@@ -671,6 +677,9 @@ const INITIAL_CPIC_RESPONSE_PREFIX = Buffer.from(
   "010100080101010504010003",
   "hex",
 );
+// The single-byte header. Unicode backends use it only for rejections sent
+// before character negotiation; non-Unicode backends use it for every reply
+// that carries a session header.
 const INITIAL_CPIC_ERROR_RESPONSE_PREFIX = Buffer.from(
   "010100080101010101010000",
   "hex",
@@ -833,15 +842,63 @@ const INITIAL_CPIC_RICH_RFCPING_GRAMMAR:
     ...INITIAL_CPIC_RICH_RFCPING_RESPONSE_GRAMMAR,
   ]);
 
-/** Highest count each tag may reach across the whole grammar. */
-const INITIAL_CPIC_RICH_RFCPING_TAG_LIMITS: ReadonlyMap<number, number> =
-  (() => {
-    const limits = new Map<number, number>();
-    for (const coordinate of INITIAL_CPIC_RICH_RFCPING_GRAMMAR) {
-      limits.set(coordinate.tag, (limits.get(coordinate.tag) ?? 0) + 1);
-    }
-    return limits;
-  })();
+/**
+ * The same preamble from a partner with one-byte characters. Every text
+ * coordinate is half as wide, and the user is sent without padding.
+ */
+const INITIAL_CPIC_SINGLE_BYTE_PREAMBLE_GRAMMAR:
+  readonly InitialCpicGrammarCoordinate[] = Object.freeze([
+    { tag: CpicTag.ProtocolVersion, byteLength: 4 },
+    { tag: CpicTag.Capabilities, byteLength: 11 },
+    { tag: CpicTag.LogonStatus, byteLength: 1, optional: true },
+    { tag: CpicTag.SystemCodePage, byteLength: 4 },
+    { tag: INITIAL_CPIC_UNRESOLVED_0450, byteLength: 3, optional: true },
+    { tag: 0x0451, byteLength: 10, optional: true },
+    { tag: 0x0454, byteLength: 18, optional: true },
+    { tag: 0x0452, byteLength: 2, optional: true },
+    {
+      tag: 0x0453,
+      maxByteLength: INITIAL_CPIC_MAX_TEXT_COORDINATE_BYTE_LENGTH,
+      optional: true,
+    },
+    {
+      // Observed missing while another session of the same client is open.
+      tag: CpicTag.ClientAddress,
+      maxByteLength: INITIAL_CPIC_MAX_TEXT_COORDINATE_BYTE_LENGTH,
+      optional: true,
+    },
+    { tag: 0x0020, byteLength: 46, optional: true },
+    { tag: 0x0021, byteLength: 10, optional: true },
+    {
+      tag: CpicTag.PartnerSystem,
+      maxByteLength: INITIAL_CPIC_MAX_TEXT_COORDINATE_BYTE_LENGTH,
+    },
+    {
+      tag: CpicTag.PartnerHost,
+      maxByteLength: INITIAL_CPIC_MAX_TEXT_COORDINATE_BYTE_LENGTH,
+    },
+    { tag: CpicTag.ConnectionType, byteLength: 1 },
+    { tag: CpicTag.KernelPatch, byteLength: 4 },
+    { tag: CpicTag.KernelRelease, byteLength: 4 },
+    {
+      tag: CpicTag.Destination,
+      maxByteLength: INITIAL_CPIC_MAX_TEXT_COORDINATE_BYTE_LENGTH,
+      optional: true,
+    },
+    {
+      tag: CpicTag.Program,
+      maxByteLength: INITIAL_CPIC_MAX_TEXT_COORDINATE_BYTE_LENGTH,
+    },
+    { tag: 0x0150, maxByteLength: 12 },
+    { tag: 0x0151, byteLength: 3 },
+    { tag: 0x0152, byteLength: 1 },
+  ]);
+
+const INITIAL_CPIC_SINGLE_BYTE_GRAMMAR:
+  readonly InitialCpicGrammarCoordinate[] = Object.freeze([
+    ...INITIAL_CPIC_SINGLE_BYTE_PREAMBLE_GRAMMAR,
+    ...INITIAL_CPIC_RICH_RFCPING_RESPONSE_GRAMMAR,
+  ]);
 
 interface InitialCpicGrammarMatch {
   /** Coordinates consumed before the embedded response opens. */
@@ -902,11 +959,12 @@ function matchInitialCpicErrorPreamble(
  */
 function matchInitialCpicRichGrammar(
   fields: readonly DecodedCpicField[],
+  grammar: readonly InitialCpicGrammarCoordinate[],
 ): InitialCpicGrammarMatch | null {
   let fieldIndex = 0;
   let preambleFieldCount = -1;
   const embeddedAllowedTags: number[] = [];
-  for (const coordinate of INITIAL_CPIC_RICH_RFCPING_GRAMMAR) {
+  for (const coordinate of grammar) {
     const field = fields[fieldIndex];
     if (field !== undefined && matchesInitialCpicGrammarCoordinate(field, coordinate)) {
       if (coordinate.tag === CpicTag.ResponseStart) {
@@ -928,18 +986,28 @@ function matchInitialCpicRichGrammar(
 
 function hasInitialCpicCompositeDuplicate(
   fields: readonly DecodedCpicField[],
+  grammar: readonly InitialCpicGrammarCoordinate[],
 ): boolean {
+  // Highest count each tag may reach across the whole grammar.
+  const limits = new Map<number, number>();
+  for (const coordinate of grammar) {
+    limits.set(coordinate.tag, (limits.get(coordinate.tag) ?? 0) + 1);
+  }
   const actualCounts = new Map<number, number>();
   for (const field of fields) {
     actualCounts.set(field.tag, (actualCounts.get(field.tag) ?? 0) + 1);
   }
-  for (const [tag, limit] of INITIAL_CPIC_RICH_RFCPING_TAG_LIMITS) {
+  for (const [tag, limit] of limits) {
     if ((actualCounts.get(tag) ?? 0) > limit) return true;
   }
   return false;
 }
 const CPIC_FUNCTION_REQUEST_PREFIX = Buffer.from(
   "010100080301010504010003",
+  "hex",
+);
+const CPIC_SINGLE_BYTE_FUNCTION_REQUEST_PREFIX = Buffer.from(
+  "010100080301010101010000",
   "hex",
 );
 const CPIC_FUNCTION_RESPONSE_PREFIX = Buffer.from("05000000", "hex");
@@ -979,6 +1047,8 @@ function decodeRichInitialCpicRfcPingResponse(
     readonly byteLength: number;
   }>,
   protocol: DecodedCpicField,
+  grammar: readonly InitialCpicGrammarCoordinate[],
+  text: RfcTextCodec,
 ): DecodedCpicInitialLogonResponse {
   const endFields = fields.filter((field) => field.tag === CpicTag.End);
   if (
@@ -1019,7 +1089,7 @@ function decodeRichInitialCpicRfcPingResponse(
       structuralFields,
     );
   }
-  if (hasInitialCpicCompositeDuplicate(fields)) {
+  if (hasInitialCpicCompositeDuplicate(fields, grammar)) {
     failInitialCpicLogonStructure(
       "duplicate-control-field",
       "initial CPIC RFCPING composite response has a duplicate field",
@@ -1032,7 +1102,7 @@ function decodeRichInitialCpicRfcPingResponse(
   const status = oneByteStatuses.length === 1
     ? oneByteStatuses[0]!.value[0]!
     : 0;
-  const grammarMatch = matchInitialCpicRichGrammar(fields);
+  const grammarMatch = matchInitialCpicRichGrammar(fields, grammar);
   if (grammarMatch === null) {
     // Still fails closed either way; only the rule differs. A zero logon status
     // means the server did not reject the credential, so this is a decoder gap
@@ -1069,6 +1139,7 @@ function decodeRichInitialCpicRfcPingResponse(
   const embedded = decodeCpicFunctionResponseFields(
     fields.slice(grammarMatch.preambleFieldCount + 1),
     grammarMatch.embeddedAllowedTags,
+    text,
   );
   if (!embedded.success) {
     failInitialCpicLogonStructure(
@@ -1284,6 +1355,7 @@ export function decodeCpicInitialLogonRequest(
 /** Decode the structural outcome of the first server logon/RFCPING response. */
 export function decodeCpicInitialLogonResponse(
   data: Uint8Array,
+  text: RfcTextCodec = UNICODE_TEXT_CODEC,
 ): DecodedCpicInitialLogonResponse {
   const encoded = Buffer.from(data);
   if (encoded.byteLength < INITIAL_CPIC_RESPONSE_PREFIX.byteLength + 8) {
@@ -1337,6 +1409,51 @@ export function decodeCpicInitialLogonResponse(
     tag: field.tag,
     byteLength: field.value.byteLength,
   }));
+  if (text.characterBytes === 1) {
+    if (isRegularResponse) {
+      failInitialCpicLogonParse(
+        "prefix",
+        "initial CPIC logon response uses Unicode headers after the gateway " +
+          "selected a single-byte code page",
+      );
+    }
+    const responseStart = decoded.fields.findIndex(
+      (field) => field.tag === CpicTag.ResponseStart,
+    );
+    // Accepted and rejected logons share one header here. Only the embedded
+    // reply tells them apart: an accepted one continues with its context.
+    if (
+      decoded.fields[responseStart + 1]?.tag === CpicTag.ResponseContext &&
+      responseStart >= 0
+    ) {
+      if (protocols.length !== 1) {
+        failInitialCpicLogonParse(
+          "protocol",
+          "initial CPIC logon response lacks its protocol version",
+        );
+      }
+      const result = decodeRichInitialCpicRfcPingResponse(
+        decoded.fields,
+        structuralFields,
+        protocol,
+        INITIAL_CPIC_SINGLE_BYTE_GRAMMAR,
+        text,
+      );
+      const systemCodePage = decoded.fields.find(
+        (field) => field.tag === CpicTag.SystemCodePage,
+      )!.value.toString("latin1");
+      if (systemCodePage !== text.codePage) {
+        // For example an MDMP system, where the logon language selects the
+        // code page. Guessing would corrupt text.
+        failInitialCpicLogonParse(
+          "code-page",
+          "initial CPIC logon response selects a different code page than " +
+            "the gateway",
+        );
+      }
+      return result;
+    }
+  }
   if (isErrorResponse) {
     const preamble = matchInitialCpicErrorPreamble(decoded.fields);
     if (
@@ -1368,6 +1485,7 @@ export function decodeCpicInitialLogonResponse(
       envelope = decodeRfcErrorEnvelope(decoded.fields, {
         additionalAllowedTags: preamble.allowedTags,
         textEncoding: codePage.value.byteLength === 4 ? "ascii" : "utf16le",
+        ...(text.characterBytes === 1 ? { text } : {}),
       });
     } catch (error) {
       registerInitialCpicLogonParseStage("error-envelope", error);
@@ -1406,6 +1524,8 @@ export function decodeCpicInitialLogonResponse(
       decoded.fields,
       structuralFields,
       protocol,
+      INITIAL_CPIC_RICH_RFCPING_GRAMMAR,
+      text,
     );
   }
   for (const [index, field] of decoded.fields.entries()) {
@@ -1533,10 +1653,11 @@ export function decodeCpicInitialLogonResponse(
   };
 }
 
-function unicode(
+function rfcName(
   value: string,
   field: string,
   maximumCharacters: number,
+  text: RfcTextCodec,
 ): Buffer {
   if (
     value.length < 1 ||
@@ -1548,7 +1669,7 @@ function unicode(
       `${field} must contain 1..${maximumCharacters} Unicode scalar characters without NUL`,
     );
   }
-  return Buffer.from(value, "utf16le");
+  return text.encode(value, field);
 }
 
 function packetTrailer(
@@ -1627,10 +1748,11 @@ function checkedMaximumRfcPacketSize(value: number | undefined): number {
   return maximumRfcPacketSize;
 }
 
-/** Encode the first regular Unicode RFC call after initial logon. */
+/** Encode the first regular RFC call after initial logon. */
 export function encodeCpicFunctionRequest(
   input: CpicFunctionRequestInput,
 ): Buffer {
+  const text = input.text ?? UNICODE_TEXT_CODEC;
   const kernelRelease = input.kernelRelease ?? "754";
   if (!/^\d{3}$/.test(kernelRelease)) {
     throw new RangeError(
@@ -1649,21 +1771,24 @@ export function encodeCpicFunctionRequest(
       value: exactBytes(input.sessionId, 16, "sessionId"),
     },
     { tag: CpicTag.ContextEnd, value: Buffer.alloc(0) },
-    { tag: CpicTag.Kernel, value: Buffer.from(kernelRelease, "utf16le") },
+    { tag: CpicTag.Kernel, value: text.encode(kernelRelease, "kernelRelease") },
     {
       tag: CpicTag.Function,
-      value: unicode(input.functionName, "functionName", 40),
+      value: rfcName(input.functionName, "functionName", 40, text),
     },
     { tag: CpicTag.CallContext, value: Buffer.alloc(0) },
     { tag: CpicTag.End, value: Buffer.alloc(0) },
   ];
   const chainByteLength = cpicFieldChainByteLength(CpicTag.Start, fields);
+  const prefix = text.characterBytes === 1
+    ? CPIC_SINGLE_BYTE_FUNCTION_REQUEST_PREFIX
+    : CPIC_FUNCTION_REQUEST_PREFIX;
   const trailer = packetTrailer(
-    CPIC_FUNCTION_REQUEST_PREFIX.byteLength + chainByteLength,
+    prefix.byteLength + chainByteLength,
     maximumRfcPacketSize,
   );
   const chain = encodeCpicFieldChain(CpicTag.Start, fields);
-  return Buffer.concat([CPIC_FUNCTION_REQUEST_PREFIX, chain, trailer]);
+  return Buffer.concat([prefix, chain, trailer]);
 }
 
 function rejectDuplicates(values: readonly string[], kind: string): void {
@@ -1675,13 +1800,14 @@ function rejectDuplicates(values: readonly string[], kind: string): void {
 }
 
 /**
- * Encode an established-session classic Unicode (CUT) RFC request. Requested
+ * Encode an established-session classic (CUT) RFC request. Requested
  * outputs and input name/value records stay separate so CHANGING parameters
  * may intentionally occur in both collections.
  */
 export function encodeCpicCutFunctionRequest(
   input: CpicCutFunctionRequestInput,
 ): Buffer {
+  const text = input.text ?? UNICODE_TEXT_CODEC;
   const kernelRelease = input.kernelRelease ?? "754";
   if (!/^\d{3}$/.test(kernelRelease)) {
     throw new RangeError(
@@ -1719,24 +1845,24 @@ export function encodeCpicCutFunctionRequest(
   }
 
   const fields: CpicField[] = [
-    { tag: CpicTag.Kernel, value: Buffer.from(kernelRelease, "utf16le") },
+    { tag: CpicTag.Kernel, value: text.encode(kernelRelease, "kernelRelease") },
     {
       tag: CpicTag.Function,
-      value: unicode(input.functionName, "functionName", 40),
+      value: rfcName(input.functionName, "functionName", 40, text),
     },
     { tag: CpicTag.CallContext, value: Buffer.alloc(0) },
   ];
   for (const name of requestedOutputs) {
     fields.push({
       tag: CpicTag.RequestedOutput,
-      value: unicode(name, "requested output name", 30),
+      value: rfcName(name, "requested output name", 30, text),
     });
   }
   for (const parameter of imports) {
     fields.push(
       {
         tag: CpicTag.ParameterName,
-        value: unicode(parameter.name, "import name", 30),
+        value: rfcName(parameter.name, "import name", 30, text),
       },
       { tag: CpicTag.ParameterValue, value: parameter.value },
     );
@@ -1765,7 +1891,7 @@ export function encodeCpicCutFunctionRequest(
     fields.push(
       {
         tag: CpicTag.TableName,
-        value: unicode(table.name, "table name", 30),
+        value: rfcName(table.name, "table name", 30, text),
       },
       { tag: CpicTag.TableHeader, value: header },
     );
@@ -1785,7 +1911,7 @@ export function encodeCpicCutFunctionRequest(
   for (const parameter of xrfcParameters) {
     // Validate the diagnostic name with the same admitted RFC-name
     // bounds even though the XML root is the on-wire discriminator.
-    unicode(parameter.name, "xRFC parameter name", 30);
+    rfcName(parameter.name, "xRFC parameter name", 30, text);
     if (!(parameter.value instanceof Uint8Array)) {
       throw new TypeError(`${parameter.name} xRFC XML value must be Uint8Array bytes`);
     }
@@ -1829,6 +1955,7 @@ export function encodeCpicCutFunctionRequest(
 function decodeCpicFunctionResponseEnvelope(
   packet: Uint8Array,
   additionalAllowedTags: readonly number[] = [],
+  text: RfcTextCodec = UNICODE_TEXT_CODEC,
 ): DecodedCpicFunctionResultFields {
   // Kernel 9.16 can prepend one framed 0x0527 control. Its payload is opaque;
   // the regular prefix and the entire remaining envelope are still required.
@@ -1862,18 +1989,21 @@ function decodeCpicFunctionResponseEnvelope(
   return decodeCpicFunctionResponseFields(
     decoded.fields,
     additionalAllowedTags,
+    text,
   );
 }
 
 function decodeCpicFunctionResponseFields(
   fields: readonly DecodedCpicField[],
   additionalAllowedTags: readonly number[] = [],
+  text: RfcTextCodec = UNICODE_TEXT_CODEC,
 ): DecodedCpicFunctionResultFields {
   const envelope = decodeRfcErrorEnvelope(fields, {
     // The outer CPIC decoder already enforces this count and the 256 MiB chain
     // bound. Keep large metadata/table responses usable while the error/control
     // subset retains its much tighter independent limits.
     maxFieldCount: DEFAULT_MAX_CPIC_FIELD_COUNT,
+    text,
     additionalAllowedTags: [
       CpicTag.Program,
       0x0667,
@@ -1900,11 +2030,12 @@ function decodeCpicFunctionResponseFields(
  */
 export function decodeCpicFunctionResultFields(
   data: Uint8Array,
+  text: RfcTextCodec = UNICODE_TEXT_CODEC,
 ): DecodedCpicFunctionResultFields {
   return decodeCpicFunctionResponseEnvelope(data, [
     CpicTag.XRfcParameter,
     CpicTag.XRfcData,
-  ]);
+  ], text);
 }
 
 /**
@@ -1917,10 +2048,11 @@ export function decodeCpicFunctionResultFields(
  */
 export function decodeCpicResetServerContextResultFields(
   data: Uint8Array,
+  text: RfcTextCodec = UNICODE_TEXT_CODEC,
 ): DecodedCpicFunctionResultFields {
   const decoded = decodeCpicFunctionResponseEnvelope(data, [
     CpicTag.RfcServerResetDone,
-  ]);
+  ], text);
   const resetDone = decoded.fields.filter(
     (field) => field.tag === CpicTag.RfcServerResetDone,
   );
@@ -1954,6 +2086,10 @@ const SESSION_REFRESH_PREAMBLE_TAGS: ReadonlySet<number> = new Set([
   0x0451,
   0x0452,
   0x0453,
+  // Session client, user and language, sent by non-Unicode kernels.
+  0x0150,
+  0x0151,
+  0x0152,
 ]);
 const MAX_SESSION_REFRESH_PREAMBLE_FIELDS = 32;
 const MAX_SESSION_REFRESH_PREAMBLE_BYTES = 16 * 1024;
@@ -1967,6 +2103,7 @@ const MAX_SESSION_REFRESH_PREAMBLE_BYTES = 16 * 1024;
  */
 export function decodeCpicSessionRefreshResultFields(
   data: Uint8Array,
+  text: RfcTextCodec = UNICODE_TEXT_CODEC,
 ): DecodedCpicFunctionResultFields {
   const view = intrinsicUint8ArrayView(
     data,
@@ -1979,7 +2116,11 @@ export function decodeCpicSessionRefreshResultFields(
   if (
     !encoded
       .subarray(0, INITIAL_CPIC_RESPONSE_PREFIX.byteLength)
-      .equals(INITIAL_CPIC_RESPONSE_PREFIX)
+      .equals(
+        text.characterBytes === 1
+          ? INITIAL_CPIC_ERROR_RESPONSE_PREFIX
+          : INITIAL_CPIC_RESPONSE_PREFIX,
+      )
   ) {
     throw new Error("CPIC session-refresh response prefix is invalid");
   }
@@ -2051,7 +2192,7 @@ export function decodeCpicSessionRefreshResultFields(
     throw new Error("CPIC session-refresh preamble has a nonzero status");
   }
   const responseFields = decoded.fields.slice(responseStartIndex + 1);
-  return decodeCpicFunctionResponseFields(responseFields);
+  return decodeCpicFunctionResponseFields(responseFields, [], text);
 }
 
 /** Decode structural outcome and status from a regular Unicode RFC response. */

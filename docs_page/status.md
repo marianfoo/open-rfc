@@ -56,7 +56,9 @@ application qualification work, not as an implied project guarantee.
 Message-server, SAProuter, Connectivity SOCKS5/TCP, WebSocket RFC, Cloud
 Connector RFC proxy and principal propagation, SNC, and X.509 are not part of
 the current beta support contract. Their presence in source or offline tests
-does not make them supported.
+does not make them supported. Single-byte
+[non-Unicode partners](routes.md#non-unicode-partners-preview) are a preview
+too.
 
 MYSAPSSO2 ticket authentication is also an implemented preview. The complete
 parameter-to-CPIC path is covered by offline and scripted-socket tests, but no
@@ -65,10 +67,10 @@ systems. Password authentication therefore remains the current beta claim.
 
 Client-side `DESTINATION 'BACK'` callbacks are another implemented preview.
 The bounded same-session callback loop, success response, `FU_NOT_FOUND`
-response, and fail-closed unconfigured path are covered by protocol and
-scripted-socket tests. The TypeScript implementation has not yet been exercised
-against the callback RFMs on both documented live SAP systems, so callbacks are
-not part of the live-qualified beta claim.
+response, and unconfigured path are covered by protocol and scripted-socket
+tests. They have also been tried against one live release 758 system, but not on
+both documented live SAP systems, so callbacks are not part of the
+live-qualified beta claim.
 
 ## Public source and license
 

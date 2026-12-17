@@ -12,6 +12,7 @@ import {
 import {
   classicInvocationRecursiveMetadataParameters,
   classifyClassicInvocationMetadataNeeds,
+  isTableTypedTablesParameter,
 } from "../client/classic-invocation.js";
 import type {
   ClassicRfcInvocationOptions,
@@ -60,6 +61,9 @@ import {
 import type { RfcStructureDefinition } from "../metadata/rfc-structure-definition.js";
 import { snapshotClassicInt8Mode } from "../values/classic-int8.js";
 import { snapshotClassicBcdMode } from "../values/classic-bcd.js";
+import {
+  snapshotInvalidPackedMode,
+} from "../values/packed-decimal.js";
 import {
   type RfcMetadataGetFunctionResult,
   type RfcMetadataGetRecursiveFunctionResult,
@@ -1261,6 +1265,10 @@ function snapshotInvocation(
     "invocation.int8Mode",
   );
   const bcd = snapshotClassicBcdMode(invocation.bcd, "invocation.bcd");
+  const invalidPacked = snapshotInvalidPackedMode(
+    invocation.invalidPacked,
+    "invocation.invalidPacked",
+  );
   return Object.freeze({
     functionName,
     parameters,
@@ -1272,6 +1280,8 @@ function snapshotInvocation(
       : { maxApplicationDataLength }),
     int8Mode,
     bcd,
+    ...(invocation.returnImports === true ? { returnImports: true } : {}),
+    invalidPacked,
   });
 }
 
@@ -1807,6 +1817,7 @@ export class DirectDestinationOwner {
   readonly #admittedSessions = new WeakSet<DirectCpicSession>();
   readonly #applicationPool: ConnectionPoolRuntime<BoundDirectSession>;
   readonly #repositoryPool: ConnectionPoolRuntime<BoundDirectSession>;
+  readonly #structureConcurrency: number;
   readonly #repository: MetadataRepositoryRuntime<DestinationMetadataDescriptor>;
   readonly #destination: RfcDestinationRuntime<DirectCpicSession, DirectCpicSession>;
   readonly #maxOptimizedGenerationTokens: number;
@@ -1906,6 +1917,10 @@ export class DirectDestinationOwner {
       // TransactionRuntime performs its explicit same-lease reset exactly once.
       resetOnRelease: false,
     });
+    this.#structureConcurrency = Math.min(
+      repositoryPoolOptions.maxConnections,
+      metadataOptions.maxInFlightLoads ?? DEFAULT_METADATA.maxInFlightLoads,
+    );
     this.#repositoryPool = new ConnectionPoolRuntime<BoundDirectSession>({
       factory: {
         create: (context) => this.#openBoundFromGeneration(
@@ -2065,6 +2080,10 @@ export class DirectDestinationOwner {
       const invocationOptions: ClassicRfcInvocationOptions = Object.freeze({
         int8Mode: canonicalInvocation.int8Mode,
         bcd: canonicalInvocation.bcd,
+        ...(canonicalInvocation.returnImports === true
+          ? { returnImports: true }
+          : {}),
+        invalidPacked: canonicalInvocation.invalidPacked,
         ...(canonicalInvocation.notRequested === undefined
           ? {}
           : { notRequested: canonicalInvocation.notRequested }),
@@ -2139,7 +2158,7 @@ export class DirectDestinationOwner {
         const structureNames = new Set<string>();
         const recursiveContainerParameters = metadata.parameters.filter(
           (parameter) =>
-            parameter.exid === "u" &&
+            (parameter.exid === "u" || isTableTypedTablesParameter(parameter)) &&
             metadataNeeds.containerParameters.has(parameter.parameterName),
         );
         const recursiveParameterIndex =
@@ -2150,6 +2169,7 @@ export class DirectDestinationOwner {
         for (const parameter of recursiveContainerParameters) {
           if (
             recursiveGraph !== undefined &&
+            !isTableTypedTablesParameter(parameter) &&
             resolveRecursiveXrfcParameterFromIndex(
               recursiveGraph,
               recursiveParameterIndex!,
@@ -2165,12 +2185,24 @@ export class DirectDestinationOwner {
           }
           structureNames.add(parameter.tableName);
         }
-        const definitions = await Promise.all(
-          [...structureNames].map((name) =>
-            this.#destination.getStructureDefinition(name, callerSignal.signal)),
+        // Bound fan-out by both the pool and the repository's load budget.
+        const pending = structureNames.values();
+        const lookUp = async (): Promise<void> => {
+          for (const name of pending) {
+            try {
+              structures.set(name, await this.#destination.getStructureDefinition(
+                name, callerSignal.signal,
+              ));
+            } catch (error) {
+              // Stop sibling workers from starting more lookups on failure.
+              structureNames.clear();
+              throw error;
+            }
+          }
+        };
+        await Promise.all(
+          Array.from({ length: Math.min(this.#structureConcurrency, structureNames.size) }, lookUp),
         );
-        let index = 0;
-        for (const name of structureNames) structures.set(name, definitions[index++]!);
       } catch (cause) {
         throw cause instanceof DirectDestinationMetadataPreflightError
           ? cause

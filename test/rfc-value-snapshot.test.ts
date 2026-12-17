@@ -117,3 +117,12 @@ test("snapshot captures decimal-object conversion once and rejects function valu
     /RFC value\.VALUE must not be a function/u,
   );
 });
+
+test("snapshot accepts binary and text values above the former 2.8 MB limit", () => {
+  const bytes = Buffer.alloc(7_000_000, 0x5a);
+  const copy = snapshotRfcValue(bytes, "FILE") as Uint8Array;
+  assert.notEqual(copy, bytes);
+  assert.equal(Buffer.compare(copy, bytes), 0);
+  const text = "x".repeat(7_000_000);
+  assert.equal(snapshotRfcValue(text, "TEXT"), text);
+});

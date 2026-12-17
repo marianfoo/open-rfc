@@ -325,6 +325,18 @@ test("decodes MIME-wrapped recursive XSTRING cells", () => {
   );
 });
 
+test("decodes a multi-megabyte recursive XSTRING cell", () => {
+  const payload = Buffer.alloc(16_000_001, 0xa7);
+  const xml = Buffer.from(
+    "<ROOT><TEXT></TEXT><CHILD><COUNT>0</COUNT></CHILD>" +
+      "<ROWS></ROWS><BLOB>" + payload.toString("base64") + "</BLOB></ROOT>",
+  );
+  const decoded = decodeRecursiveXrfcParameter(ROOT_PARAMETER, ROOT_GRAPH, xml) as {
+    readonly BLOB: Buffer;
+  };
+  assert.equal(decoded.BLOB.equals(payload), true);
+});
+
 test("integrates recursive graph values into the classic invocation envelope", () => {
   const outputParameter = interfaceParameter("OUT", "E", "Z_ROOT", "u");
   const metadata: RfcFunctionInterface = Object.freeze({
@@ -1098,7 +1110,7 @@ test("preserves negative zero in FLOAT scalar tables and validates wrappers", ()
     () => buildClassicRfcInvocationRequest(
       functionMetadata, { FLOAT_TABLES: [-0] }, new Map(), {}, metadata,
     ),
-    /recursive TABLES input encoding is not implemented/u,
+    /FLOAT_TABLES requires unresolved structure Z_FLOATS/u,
   );
 });
 

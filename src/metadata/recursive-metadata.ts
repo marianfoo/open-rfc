@@ -1,6 +1,7 @@
 import { types as nodeUtilTypes } from "node:util";
 
 import { ImmutableMetadataMap } from "./immutable-map.js";
+import { mergeInOutParameter } from "./in-out-parameter.js";
 
 export interface RecursiveMetadataLimits {
   readonly maxRows: number;
@@ -1014,7 +1015,7 @@ function provisionalParameters(
   })[] = [];
   const roots: string[] = [];
   const rootSet = new Set<string>();
-  const parameters = new Set<string>();
+  const parameters = new Map<string, { readonly row: ParameterRow; readonly index: number }>();
   let edgeCount = nodes.reduce(
     (count, node) => count + node.fields.filter((field) => field.reference.kind !== "scalar").length,
     0,
@@ -1024,8 +1025,31 @@ function provisionalParameters(
     const row = rows[index]!;
     const path = `PARAMETERS[${index}]`;
     const parameterKey = `${row.functionName}\u0000${row.parameterName}`;
-    if (parameters.has(parameterKey)) reject("DUPLICATE_PARAMETER", path);
-    parameters.add(parameterKey);
+    const repeated = parameters.get(parameterKey);
+    if (repeated !== undefined) {
+      const merged = mergeInOutParameter(repeated.row, row, [
+        "internalType",
+        "tableName",
+        "fieldPath",
+        "internalLength",
+        "decimals",
+      ]);
+      // A third row finds the already merged changing parameter and is refused.
+      if (
+        merged === undefined ||
+        result[repeated.index]!.parameterClass === "C"
+      ) {
+        reject("DUPLICATE_PARAMETER", path);
+      }
+      result[repeated.index] = {
+        ...result[repeated.index]!,
+        parameterClass: merged.parameterClass,
+        defaultValue: merged.defaultValue,
+        optional: merged.optional,
+      };
+      continue;
+    }
+    parameters.set(parameterKey, { row, index: result.length });
 
     let reference: ProvisionalParameterReference;
     if (row.parameterClass === "X") {

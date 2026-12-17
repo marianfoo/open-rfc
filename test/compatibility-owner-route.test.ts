@@ -42,7 +42,7 @@ test("composes a routed physical-session factory only after strict direct admiss
     password: "fixture-pw",
     language: "E",
     sysnr: "00",
-    cpicStreaming: "disabled",
+    cpicStreaming: "enabled",
   });
   assert.equal(typeof planned.sessionFactory?.open, "function");
   assert.equal(Object.isFrozen(planned.sessionFactory), true);

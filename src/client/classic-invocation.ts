@@ -11,6 +11,7 @@ import {
   encodeAbapChar,
   type RfcFunintParameter,
 } from "../protocol/classic-rfc.js";
+import { UNICODE_TEXT_CODEC, type RfcTextCodec } from "../protocol/text-codec.js";
 import {
   DEFAULT_MAX_CPIC_FIELD_CHAIN_LENGTH,
   DEFAULT_MAX_CPIC_FIELD_COUNT,
@@ -55,6 +56,9 @@ import {
   decodePackedDecimal,
   encodePackedDecimal,
   type PackedDecimalInput,
+  rawInvalidPacked,
+  snapshotInvalidPackedMode,
+  type InvalidPackedMode,
 } from "../values/packed-decimal.js";
 import {
   assertNulFreeUnicodeScalarText,
@@ -83,6 +87,7 @@ import {
 } from "../values/decimal-float.js";
 import {
   projectClassicBcdOutput,
+  projectClassicPackedOutput,
   snapshotClassicBcdMode,
   type ClassicBcdMode,
 } from "../values/classic-bcd.js";
@@ -130,6 +135,14 @@ export interface ClassicRfcInvocationOptions {
   readonly int8Mode?: ClassicInt8Mode;
   /** JavaScript projection for ABAP BCD and DECF16/DECF34 outputs. */
   readonly bcd?: ClassicBcdMode;
+  /** Also return every IMPORTING parameter, as node-rfc does. */
+  readonly returnImports?: boolean;
+  /** Captured caller input for `returnImports`. @internal */
+  readonly importValues?: ClassicRfcInput;
+  /** Return packed fields with invalid digits or sign as `hex:` text. */
+  readonly invalidPacked?: InvalidPackedMode;
+  /** Partner text encoding. Set by the session; defaults to Unicode. */
+  readonly text?: RfcTextCodec;
 }
 
 export interface CapturedClassicRfcInvocation {
@@ -242,7 +255,12 @@ function activeInputValue(
   }
   // Optional inputs retain their backend defaults until supplied or explicitly
   // activated. TABLES output is requested independently of its input value.
-  if (parameter.optional && !activated.has(parameter.parameterName)) {
+  // As in the NW RFC SDK, a CHANGING parameter is left out only when it has a
+  // declared default; otherwise its initial value is sent and it is requested.
+  const omitted = parameter.parameterClass === "C"
+    ? parameter.defaultValue !== ""
+    : parameter.optional;
+  if (omitted && !activated.has(parameter.parameterName)) {
     return Object.freeze({ present: false });
   }
   return Object.freeze({
@@ -272,6 +290,17 @@ function requestsOutput(
   return false;
 }
 
+/**
+ * TABLES rows have the same binary form whether ABAP declares the parameter
+ * with a structure (`u`) or with a table type (`h`). ABAP admits only flat
+ * structured rows for both in remote-enabled functions.
+ */
+export function isTableTypedTablesParameter(
+  parameter: Pick<RfcFunintParameter, "parameterClass" | "exid">,
+): boolean {
+  return parameter.parameterClass === "T" && parameter.exid === "h";
+}
+
 function snapshotParameter(
   value: RfcFunintParameter,
   index: number,
@@ -279,12 +308,13 @@ function snapshotParameter(
   if (typeof value !== "object" || value === null) {
     throw new TypeError(`metadata parameter ${index} must be an object`);
   }
+  const { parameterClass, exid } = value;
   return Object.freeze({
-    parameterClass: value.parameterClass,
+    parameterClass,
     parameterName: value.parameterName,
     tableName: value.tableName,
     fieldName: value.fieldName,
-    exid: value.exid,
+    exid: isTableTypedTablesParameter({ parameterClass, exid }) ? "u" : exid,
     position: value.position,
     offset: value.offset,
     internalLength: value.internalLength,
@@ -559,7 +589,7 @@ export function classicInvocationRecursiveMetadataParameters(
     "deactivated",
   );
   const deactivated = unionParameterStateSets(
-    notRequested,
+    effectiveNotRequested(invocationMetadata, input, notRequested),
     explicitlyDeactivated,
   );
   const normalizedInput = new Map<string, unknown>();
@@ -580,6 +610,7 @@ function scalarEncodedByteLength(
   value: unknown,
   structures: RfcStructureRepository,
   int8Mode: ClassicInt8Mode,
+  text: RfcTextCodec,
 ): number {
   if (isClassicTemporalExid(parameter.exid)) {
     const byteLength = classicTemporalByteLength(parameter.exid);
@@ -602,7 +633,7 @@ function scalarEncodedByteLength(
           `${parameter.parameterName} does not fit its classic CHAR width`,
         );
       }
-      return parameter.internalLength * 2;
+      return parameter.internalLength * text.characterBytes;
     case "N":
       if (
         typeof value !== "string" ||
@@ -613,15 +644,15 @@ function scalarEncodedByteLength(
           `${parameter.parameterName} expects at most ${parameter.internalLength} decimal digits`,
         );
       }
-      return parameter.internalLength * 2;
+      return parameter.internalLength * text.characterBytes;
     case "D":
       if (typeof value !== "string") throw new TypeError(`${parameter.parameterName} expects YYYYMMDD`);
       assertClassicDate(value, parameter.parameterName);
-      return 16;
+      return 8 * text.characterBytes;
     case "T":
       if (typeof value !== "string") throw new TypeError(`${parameter.parameterName} expects HHMMSS`);
       assertClassicTime(value, parameter.parameterName);
-      return 12;
+      return 6 * text.characterBytes;
     case "X":
       if (!(value instanceof Uint8Array)) {
         throw new TypeError(`${parameter.parameterName} expects Uint8Array bytes`);
@@ -696,6 +727,7 @@ function tableRowByteLength(
   parameter: RfcFunintParameter,
   structures: RfcStructureRepository,
   int8Mode: ClassicInt8Mode,
+  text: RfcTextCodec,
 ): number {
   if (parameter.exid === "u") {
     const definition = structureFor(parameter, structures);
@@ -718,6 +750,7 @@ function tableRowByteLength(
     initialScalarValue(parameter, int8Mode),
     structures,
     int8Mode,
+    text,
   );
 }
 
@@ -751,9 +784,8 @@ function structuredResponseDefinition(
   );
   return responseByteLength === exactFieldByteLength
     ? validateClassicStructureCodec(Object.freeze({
-        name: normalized.name,
+        ...normalized,
         byteLength: responseByteLength,
-        fields: normalized.fields,
       }))
     : normalized;
 }
@@ -781,7 +813,12 @@ function scalarTableRowValue(
   return row;
 }
 
-function unicodeValueByteLength(value: string, field: string, maximum: number): number {
+function nameByteLength(
+  value: string,
+  field: string,
+  maximum: number,
+  text: RfcTextCodec,
+): number {
   if (
     typeof value !== "string" ||
     value.length < 1 ||
@@ -791,7 +828,7 @@ function unicodeValueByteLength(value: string, field: string, maximum: number): 
   ) {
     throw new RangeError(`${field} must contain 1..${maximum} BMP characters`);
   }
-  return value.length * 2;
+  return value.length * text.characterBytes;
 }
 
 function preflightClassicRfcInvocationRequest(
@@ -804,6 +841,7 @@ function preflightClassicRfcInvocationRequest(
   deactivated: ReadonlySet<string>,
   maximum: number | undefined,
   int8Mode: ClassicInt8Mode,
+  text: RfcTextCodec,
 ): ClassicInvocationPreflight {
   if (
     maximum !== undefined &&
@@ -863,8 +901,8 @@ function preflightClassicRfcInvocationRequest(
     checkBounds();
   };
 
-  addFields(6);
-  addFields(unicodeValueByteLength(metadata.name, "functionName", 40));
+  addFields(3 * text.characterBytes);
+  addFields(nameByteLength(metadata.name, "functionName", 40, text));
   addFields(0);
   const tableRowCounts = new Map<string, number>();
   const tableRowByteLengths = new Map<string, number>();
@@ -942,21 +980,23 @@ function preflightClassicRfcInvocationRequest(
           // before a request can be sent.
           validateClassicXrfcDefinition(structureFor(parameter, structures));
         } else if (parameter.parameterClass === "T") {
-          tableRowByteLength(parameter, structures, int8Mode);
+          tableRowByteLength(parameter, structures, int8Mode, text);
         } else {
           scalarEncodedByteLength(
             parameter,
             initialScalarValue(parameter, int8Mode),
             structures,
             int8Mode,
+            text,
           );
         }
       }
       addFields(
-        unicodeValueByteLength(
+        nameByteLength(
           parameter.parameterName,
           "requested output name",
           30,
+          text,
         ),
       );
     }
@@ -977,7 +1017,7 @@ function preflightClassicRfcInvocationRequest(
           continue;
         }
         addFields(
-          unicodeValueByteLength(parameter.parameterName, "import name", 30),
+          nameByteLength(parameter.parameterName, "import name", 30, text),
         );
         let scalarByteLength: number;
         if (parameter.exid === "a" || parameter.exid === "e") {
@@ -986,6 +1026,7 @@ function preflightClassicRfcInvocationRequest(
             active.value,
             structures,
             int8Mode,
+            text,
           );
           scalarEncodings.set(parameter.parameterName, encoded);
           scalarByteLength = encoded.byteLength;
@@ -995,6 +1036,7 @@ function preflightClassicRfcInvocationRequest(
             active.value,
             structures,
             int8Mode,
+            text,
           );
         }
         scalarByteLengths.set(parameter.parameterName, scalarByteLength);
@@ -1034,10 +1076,11 @@ function preflightClassicRfcInvocationRequest(
         parameter,
         structures,
         int8Mode,
+        text,
       );
       tableRowByteLengths.set(parameter.parameterName, rowByteLength);
       addFields(
-        unicodeValueByteLength(parameter.parameterName, "table name", 30),
+        nameByteLength(parameter.parameterName, "table name", 30, text),
       );
       addFields(8);
       if (rowCount > 0) addFields(rowByteLength, rowCount);
@@ -1128,6 +1171,24 @@ function snapshotParameterStateSet(
   return result;
 }
 
+// Keep metadata preflight and wire encoding in agreement. notRequested cannot
+// silently discard a supplied input. Explicit deactivation is a separate policy.
+function effectiveNotRequested(
+  metadata: ClassicInvocationMetadata,
+  input: ClassicRfcInput,
+  requested: ReadonlySet<string>,
+): ReadonlySet<string> {
+  if (requested.size === 0) return requested;
+  const result = new Set(requested);
+  for (const { parameterClass, parameterName } of metadata.parameters) {
+    if ((parameterClass === "I" || parameterClass === "C") &&
+        Object.hasOwn(input, parameterName)) {
+      result.delete(parameterName);
+    }
+  }
+  return result;
+}
+
 function unionParameterStateSets(
   first: ReadonlySet<string>,
   second: ReadonlySet<string>,
@@ -1155,6 +1216,8 @@ export function captureClassicRfcInvocation(
   const maxApplicationDataLength = options.maxApplicationDataLength;
   const int8Mode = snapshotClassicInt8Mode(options.int8Mode);
   const bcd = snapshotClassicBcdMode(options.bcd);
+  const returnImports = options.returnImports === true;
+  const invalidPacked = snapshotInvalidPackedMode(options.invalidPacked);
   const invocationMetadata = snapshotInvocationMetadata(metadata);
   const parameterCount = invocationMetadata.parameters.length;
   const notRequested = snapshotParameterStateSet(
@@ -1211,7 +1274,7 @@ export function captureClassicRfcInvocation(
   return Object.freeze({
     input: inputSnapshot,
     options: Object.freeze({
-      notRequested,
+      notRequested: effectiveNotRequested(invocationMetadata, capturedInput, notRequested),
       activated,
       deactivated,
       ...(maxApplicationDataLength === undefined
@@ -1219,6 +1282,8 @@ export function captureClassicRfcInvocation(
         : { maxApplicationDataLength }),
       int8Mode,
       bcd,
+      ...(returnImports ? { importValues: inputSnapshot } : {}),
+      invalidPacked,
     }),
   });
 }
@@ -1242,7 +1307,7 @@ export function classifyClassicInvocationMetadataNeeds(
   }
   const activated = options.activated ?? new Set<string>();
   const deactivated = unionParameterStateSets(
-    options.notRequested ?? new Set<string>(),
+    effectiveNotRequested(invocationMetadata, inputValue, options.notRequested ?? new Set<string>()),
     options.deactivated ?? new Set<string>(),
   );
   const containerParameters = new Set<string>();
@@ -1271,8 +1336,13 @@ export function classifyClassicInvocationMetadataNeeds(
     if (!active) {
       if (
         parameter.exid === "u" &&
-        deactivated.has(parameter.parameterName) &&
-        (parameter.parameterClass === "E" || parameter.parameterClass === "C")
+        (
+          parameter.parameterClass === "C" ||
+          (
+            deactivated.has(parameter.parameterName) &&
+            parameter.parameterClass === "E"
+          )
+        )
       ) {
         containerParameters.add(parameter.parameterName);
       }
@@ -1370,6 +1440,7 @@ function encodeScalar(
   value: unknown,
   structures: RfcStructureRepository,
   int8Mode: ClassicInt8Mode,
+  text: RfcTextCodec,
   expectedByteLength?: number,
 ): Buffer {
   if (isClassicTemporalExid(parameter.exid)) {
@@ -1390,7 +1461,7 @@ function encodeScalar(
       if (typeof value !== "string") {
         throw new TypeError(`${parameter.parameterName} expects a string`);
       }
-      return encodeAbapChar(value, parameter.internalLength);
+      return encodeAbapChar(value, parameter.internalLength, text);
     case "N": {
       if (
         typeof value !== "string" ||
@@ -1404,6 +1475,7 @@ function encodeScalar(
       return encodeAbapChar(
         value.padStart(parameter.internalLength, "0"),
         parameter.internalLength,
+        text,
       );
     }
     case "D":
@@ -1411,12 +1483,14 @@ function encodeScalar(
       return encodeAbapChar(
         classicDateWireText(value, parameter.parameterName),
         8,
+        text,
       );
     case "T":
       if (typeof value !== "string") throw new TypeError(`${parameter.parameterName} expects HHMMSS`);
       return encodeAbapChar(
         classicTimeWireText(value, parameter.parameterName),
         6,
+        text,
       );
     case "X": {
       if (!(value instanceof Uint8Array)) {
@@ -1512,7 +1586,7 @@ function encodeScalar(
       return encodeClassicStructure(
         structureFor(parameter, structures),
         value as ClassicStructureInput,
-        { int8Mode },
+        { int8Mode, text },
       );
     }
     default:
@@ -1528,6 +1602,8 @@ function decodeScalar(
   structures: RfcStructureRepository,
   int8Mode: ClassicInt8Mode,
   bcd: ClassicBcdMode,
+  invalidPacked: InvalidPackedMode,
+  text: RfcTextCodec,
 ): unknown {
   // Grouping either detached this value for a public call or transferred a
   // session-owned CPIC buffer into the internal result. Returning RAW bytes can
@@ -1548,15 +1624,15 @@ function decodeScalar(
   }
   switch (parameter.exid) {
     case "C":
-      return decodeAbapChar(encoded, parameter.internalLength);
+      return decodeAbapChar(encoded, parameter.internalLength, text);
     case "N":
-      return decodeAbapChar(encoded, parameter.internalLength);
+      return decodeAbapChar(encoded, parameter.internalLength, text);
     case "D": {
-      const decoded = decodeAbapFixedChar(encoded, 8);
+      const decoded = decodeAbapFixedChar(encoded, 8, text);
       return classicDatePublicText(decoded, parameter.parameterName);
     }
     case "T": {
-      const decoded = decodeAbapFixedChar(encoded, 6);
+      const decoded = decodeAbapFixedChar(encoded, 6, text);
       return classicTimePublicText(decoded, parameter.parameterName);
     }
     case "X":
@@ -1587,7 +1663,9 @@ function decodeScalar(
       if (encoded.byteLength !== parameter.internalLength) {
         throw new Error(`${parameter.parameterName} has an invalid BCD width`);
       }
-      return projectClassicBcdOutput(
+      return (
+        invalidPacked === "raw" ? rawInvalidPacked(encoded, parameter.decimals) : undefined
+      ) ?? projectClassicPackedOutput(
         decodePackedDecimal(encoded, parameter.decimals, parameter.parameterName),
         bcd,
         parameter.parameterName,
@@ -1633,7 +1711,7 @@ function decodeScalar(
           encoded.byteLength,
         ),
         encoded,
-        { int8Mode, bcd },
+        { int8Mode, bcd, invalidPacked, text },
       );
     default:
       throw new Error(
@@ -1647,6 +1725,8 @@ function initialDecodedOutput(
   structures: RfcStructureRepository,
   int8Mode: ClassicInt8Mode,
   bcd: ClassicBcdMode,
+  invalidPacked: InvalidPackedMode,
+  text: RfcTextCodec,
 ): unknown {
   // RFCTYPE_TABLE (EXID h) is the modern table-container descriptor used for
   // parameters declared with TABLE OF rather than classic TABLES. The classic
@@ -1666,6 +1746,7 @@ function initialDecodedOutput(
     initial,
     structures,
     int8Mode,
+    text,
   );
   return decodeScalar(
     parameter,
@@ -1674,15 +1755,18 @@ function initialDecodedOutput(
       initial,
       structures,
       int8Mode,
+      text,
       expectedByteLength,
     ),
     structures,
     int8Mode,
     bcd,
+    invalidPacked,
+    text,
   );
 }
 
-/** Build a classic RFC call from its normalized metadata descriptor. */
+/** Encode the final parameter state, after capture has applied caller input precedence. */
 export function buildClassicRfcInvocationRequest(
   metadata: RfcFunctionInterface,
   input: ClassicRfcInput,
@@ -1699,6 +1783,8 @@ export function buildClassicRfcInvocationRequest(
   const maxApplicationDataLength = options.maxApplicationDataLength;
   const int8Mode = snapshotClassicInt8Mode(options.int8Mode);
   snapshotClassicBcdMode(options.bcd);
+  snapshotInvalidPackedMode(options.invalidPacked);
+  const text = options.text ?? UNICODE_TEXT_CODEC;
   const invocationMetadata = snapshotInvocationMetadata(metadata);
   validateRecursiveGraphIdentity(invocationMetadata, recursiveMetadata);
   const notRequested = snapshotParameterStateSet(
@@ -1787,6 +1873,7 @@ export function buildClassicRfcInvocationRequest(
     deactivated,
     maxApplicationDataLength,
     int8Mode,
+    text,
   );
 
   const requestedOutputs: string[] = [];
@@ -1857,6 +1944,7 @@ export function buildClassicRfcInvocationRequest(
             value,
             invocationStructures,
             int8Mode,
+            text,
             expectedByteLength,
           );
         if (encodedValue === undefined) {
@@ -1920,7 +2008,7 @@ export function buildClassicRfcInvocationRequest(
             encodedRow = encodeClassicStructure(
               structureFor(parameter, invocationStructures),
               row as ClassicStructureInput,
-              { int8Mode },
+              { int8Mode, text },
             );
           } else {
             encodedRow = encodeScalar(
@@ -1928,6 +2016,7 @@ export function buildClassicRfcInvocationRequest(
               scalarTableRowValue(parameter, row, index),
               invocationStructures,
               int8Mode,
+              text,
               expectedRowByteLength,
             );
           }
@@ -1959,6 +2048,7 @@ export function buildClassicRfcInvocationRequest(
     imports,
     tables,
     xrfcParameters,
+    text,
   });
 }
 
@@ -2011,6 +2101,9 @@ function decodeClassicRfcInvocationResultWithOwnership(
   }
   const int8Mode = snapshotClassicInt8Mode(options.int8Mode);
   const bcd = snapshotClassicBcdMode(options.bcd);
+  const importValues = options.importValues;
+  const invalidPacked = snapshotInvalidPackedMode(options.invalidPacked);
+  const text = options.text ?? UNICODE_TEXT_CODEC;
   const invocationMetadata = snapshotInvocationMetadata(metadata);
   validateRecursiveGraphIdentity(invocationMetadata, recursiveMetadata);
   const notRequested = snapshotParameterStateSet(
@@ -2063,12 +2156,27 @@ function decodeClassicRfcInvocationResultWithOwnership(
             deactivated,
           ) ||
           (
+            parameter.parameterClass === "I" &&
+            importValues !== undefined &&
+            isActiveInvocationParameter(
+              parameter,
+              EMPTY_CLASSIC_RFC_INPUT,
+              activated,
+              deactivated,
+              int8Mode,
+            )
+          ) ||
+          (
             parameter.exid === "u" &&
-            deactivated.has(parameter.parameterName) &&
             (
-              parameter.parameterClass === "E" ||
               parameter.parameterClass === "C" ||
-              parameter.parameterClass === "T"
+              (
+                deactivated.has(parameter.parameterName) &&
+                (
+                  parameter.parameterClass === "E" ||
+                  parameter.parameterClass === "T"
+                )
+              )
             )
           )
         ),
@@ -2076,8 +2184,8 @@ function decodeClassicRfcInvocationResultWithOwnership(
     structures,
   );
   const grouped = borrowOwnedValues
-    ? decodeOwnedClassicRfcResult(fields)
-    : decodeClassicRfcResult(fields);
+    ? decodeOwnedClassicRfcResult(fields, text)
+    : decodeClassicRfcResult(fields, text);
   const parameters = new Map(
     invocationMetadata.parameters.map((parameter) => [
       parameter.parameterName,
@@ -2098,12 +2206,8 @@ function decodeClassicRfcInvocationResultWithOwnership(
   const returnedNames = new Set<string>();
   for (const parameter of invocationMetadata.parameters) {
     if (
-      deactivated.has(parameter.parameterName) &&
-      (
-        parameter.parameterClass === "E" ||
-        parameter.parameterClass === "C" ||
-        parameter.parameterClass === "T"
-      )
+      parameter.parameterClass !== "I" &&
+      !requestedOutputs.has(parameter.parameterName)
     ) {
       defineClassicRfcOutput(
         output,
@@ -2113,6 +2217,8 @@ function decodeClassicRfcInvocationResultWithOwnership(
           invocationStructures,
           int8Mode,
           bcd,
+          invalidPacked,
+          text,
         ),
       );
     }
@@ -2139,6 +2245,8 @@ function decodeClassicRfcInvocationResultWithOwnership(
       invocationStructures,
       int8Mode,
       bcd,
+      invalidPacked,
+      text,
     ));
   }
   for (const table of grouped.tables) {
@@ -2170,6 +2278,7 @@ function decodeClassicRfcInvocationResultWithOwnership(
       parameter,
       invocationStructures,
       int8Mode,
+      text,
     );
     const structuredDefinition = parameter.exid === "u"
       ? validateClassicStructureCodec(
@@ -2227,11 +2336,19 @@ function decodeClassicRfcInvocationResultWithOwnership(
           decodeClassicStructure(
             responseStructureDefinition!,
             row,
-            { int8Mode, bcd },
+            { int8Mode, bcd, invalidPacked, text },
           )
         )
       : table.rows.map((row) =>
-          decodeScalar(parameter, row, invocationStructures, int8Mode, bcd)
+          decodeScalar(
+            parameter,
+            row,
+            invocationStructures,
+            int8Mode,
+            bcd,
+            invalidPacked,
+            text,
+          )
         ));
   }
   for (const xrfc of grouped.xrfcParameters) {
@@ -2297,5 +2414,96 @@ function decodeClassicRfcInvocationResultWithOwnership(
       );
     }
   }
+  if (importValues !== undefined) {
+    for (const parameter of invocationMetadata.parameters) {
+      const name = parameter.parameterName;
+      if (parameter.parameterClass !== "I" || Object.hasOwn(output, name)) continue;
+      defineClassicRfcOutput(output, name, returnedImport(
+        parameter,
+        deactivated.has(name) ? undefined : importValues[name],
+        invocationStructures,
+        recursiveXrfc.get(name),
+        recursiveMetadata,
+        int8Mode,
+        bcd,
+        invalidPacked,
+        text,
+      ));
+    }
+  }
   return output;
+}
+
+/**
+ * The value node-rfc reads back from the SDK's function container: the supplied
+ * value in its ABAP form, or the initial value. Encoding and decoding it once
+ * applies the same padding, defaults and number projection as for an output.
+ */
+function returnedImport(
+  parameter: RfcFunintParameter,
+  value: unknown,
+  structures: RfcStructureRepository,
+  recursive: InvocationRecursiveXrfcPlan | undefined,
+  recursiveMetadata: RecursiveMetadataGraph | undefined,
+  int8Mode: ClassicInt8Mode,
+  bcd: ClassicBcdMode,
+  invalidPacked: InvalidPackedMode,
+  text: RfcTextCodec,
+): unknown {
+  const name = parameter.parameterName;
+  if (value === undefined) {
+    // An omitted optional structure has no resolved field list. Resolving it
+    // only for this would add metadata calls and new ways for a call to fail.
+    return parameter.exid === "u" && !structures.has(parameter.tableName)
+      ? Object.freeze({})
+      : initialDecodedOutput(parameter, structures, int8Mode, bcd, invalidPacked, text);
+  }
+  if (recursive?.serializer === "recursive-classic-xrfc") {
+    return decodeRecursiveClassicXrfcParameter(
+      recursive.parameter,
+      encodeRecursiveClassicXrfcParameter(recursive.parameter, value),
+    );
+  }
+  if (recursive !== undefined) {
+    return decodeResolvedRecursiveXrfcParameter(
+      parameter,
+      recursiveMetadata!,
+      recursive.parameter,
+      encodeResolvedRecursiveXrfcParameter(
+        parameter,
+        recursiveMetadata!,
+        recursive.parameter,
+        value,
+        { int8Mode },
+      ),
+      { int8Mode, bcd },
+    );
+  }
+  const kind = classicXrfcKind(parameter, structures);
+  if (kind !== undefined) {
+    const definition = structureFor(parameter, structures);
+    return decodeClassicXrfcParameter(
+      name,
+      definition,
+      kind,
+      encodeClassicXrfcParameter(name, definition, kind, value, { int8Mode }),
+      { int8Mode, bcd },
+    );
+  }
+  return decodeScalar(
+    parameter,
+    encodeScalar(
+      parameter,
+      value,
+      structures,
+      int8Mode,
+      text,
+      scalarEncodedByteLength(parameter, value, structures, int8Mode, text),
+    ),
+    structures,
+    int8Mode,
+    bcd,
+    invalidPacked,
+    text,
+  );
 }

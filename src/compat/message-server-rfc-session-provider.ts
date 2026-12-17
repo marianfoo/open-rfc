@@ -221,6 +221,7 @@ function providerCapabilities(
 
 export function messageServerTargetDirectRoute(
   target: MessageServerRfcGroupTarget,
+  cpicStreaming: DirectConnectionRoute["cpicStreaming"],
 ): DirectConnectionRoute {
   if (
     typeof target !== "object" ||
@@ -260,7 +261,7 @@ export function messageServerTargetDirectRoute(
     port: target.gatewayPort,
     applicationServerService: `sapdp${target.systemNumber}`,
     sysnr: target.systemNumber,
-    cpicStreaming: "disabled",
+    cpicStreaming,
   });
 }
 
@@ -523,7 +524,10 @@ export function createMessageServerRfcSessionProvider(
               ),
             ]);
             throwIfAborted(signal);
-            const route = messageServerTargetDirectRoute(target);
+            const route = messageServerTargetDirectRoute(
+              target,
+              messageRoute.cpicStreaming,
+            );
             return await Reflect.apply(directProvider.open, directProvider, [
               delegatedPlan(plan, route),
               signal,

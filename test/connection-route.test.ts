@@ -157,6 +157,7 @@ test("uses the pinned direct then message-server then WebSocket precedence", () 
     messageServerHost: "message.example.test",
     systemId: "QAS",
     group: "PUBLIC",
+    cpicStreaming: "enabled",
   });
 });
 
@@ -176,6 +177,7 @@ test("plans all unchanged message-server fields without claiming a provider", ()
     messageServerService: "sapmsQAS",
     systemId: "QAS",
     group: "RFC_GROUP",
+    cpicStreaming: "enabled",
   });
   assert.deepEqual(plan.logon, { client: "001", language: "D" });
   assert.deepEqual(plan.requiredProviderCapabilities, [
@@ -612,4 +614,34 @@ test("capability admission returns no transport and reveals no connection secret
   }
   assert.ok(error instanceof Error);
   assert.doesNotMatch(inspect(error, { depth: null }), /named-user-secret/u);
+});
+
+test("accepts cpic_streaming on application-server and message-server routes only", () => {
+  for (const route of [
+    { ashost: "application.example.test" },
+    { mshost: "message.example.test", sysid: "QAS", group: "PUBLIC" },
+  ]) {
+    for (const cpicStreaming of ["enabled", "disabled"] as const) {
+      const plan = planConnectionRoute({
+        ...namedUser, ...route, cpic_streaming: cpicStreaming,
+      });
+      assert.equal(
+        (plan.route as { readonly cpicStreaming: string }).cpicStreaming,
+        cpicStreaming,
+      );
+    }
+    assert.throws(
+      () => planConnectionRoute({ ...namedUser, ...route, cpic_streaming: true }),
+      /cpic_streaming must be disabled or enabled/u,
+    );
+  }
+  assert.throws(
+    () => planConnectionRoute({
+      ...namedUser,
+      wshost: "websocket.example.test",
+      wsport: 443,
+      cpic_streaming: "enabled",
+    }),
+    /cpic_streaming requires a selected ashost or mshost route/u,
+  );
 });

@@ -625,7 +625,12 @@ test("archived clients forward BCD modes and preserve a consumed connection on c
     try {
       await client.open() as Client;
       await client.call("RFC_PING", {});
-      assert.equal(capturedMode, bcd ?? "string");
+      if (bcd !== "number") {
+        // Its results are marked, so that text trimming leaves them alone.
+        assert.equal(typeof capturedMode, "function");
+      } else {
+        assert.equal(capturedMode, "number");
+      }
       await client.close() as void;
     } finally {
       restore();

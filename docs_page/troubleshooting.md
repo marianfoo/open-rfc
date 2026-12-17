@@ -13,8 +13,11 @@
 | `RFC_NO_AUTHORITY` | Authenticated but missing RFM/metadata authorization | Compare the exact `S_RFC` allowlist; do not grant a wildcard. |
 | Unknown RFM or missing metadata | Release/fixture mismatch or metadata denial | Verify the RFM is active and remote-enabled, then test metadata separately. |
 | Value/type rejection | Metadata or JavaScript representation | Compare casing, direction, length, decimals, and nested shape. |
+| `RFC_NOT_FOUND`: Function … not found | The ABAP code calls back into the client and no handlers are configured | Configure `clientOptions.callbacks`. `node-rfc` reports the same error. |
+| `partner code page … is not supported` | Double-byte or big-endian partner | See [Non-Unicode partners](routes.md#non-unicode-partners-preview); no parameter changes the partner's code page. |
+| `SAP code page … cannot represent` a character | Text outside a non-Unicode partner's character set | Change the value; nothing was sent and the connection stays usable. |
 | Callback receives `FU_NOT_FOUND` | No exact handler name is configured | Match the ABAP callback RFM name exactly; do not add a catch-all handler. |
-| Callback closes the session | Unconfigured callback, malformed framing, asynchronous handler, or callback limit | Verify `clientOptions.callbacks`, keep handlers synchronous, and inspect only redacted structural diagnostics. |
+| Callback closes the session | Malformed framing, asynchronous handler, or callback limit | Verify `clientOptions.callbacks`, keep handlers synchronous, and inspect only redacted structural diagnostics. |
 | Timeout/cancel after send | Ambiguous business outcome | Retire the connection and reconcile; never replay automatically. |
 
 ## Connection fails before logon
@@ -87,13 +90,6 @@ descriptor to make a call proceed.
 - Deep values use classic xRFC without a policy only when function metadata
   explicitly says basXML is unsupported. Otherwise a serializer policy
   supported by the exact release is required; basXML is not implemented.
-- TABLES parameters described by a table type (`EXID h`) currently support
-  only empty binary outputs. Their supplied, mandatory, or explicitly activated
-  inputs fail before sending. Omit optional inputs and suppress unneeded outputs
-  with `notRequested`. A nonempty binary output fails after execution and
-  retires the connection; do not automatically replay the call.
-- Requesting optional TABLES outputs can require recursive metadata lookup
-  authorization even when the application omits their inputs.
 
 Fixed CHAR/NUMC/DATE/TIME values are never silently truncated. BCD and DECF
 outputs preserve precision as strings by default. If an INT8 can exceed

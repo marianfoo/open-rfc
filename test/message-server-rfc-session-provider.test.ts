@@ -143,7 +143,7 @@ test("resolves before opening a direct owner and delegates the exact selected ro
     port: 3307,
     applicationServerService: "sapdp07",
     sysnr: "07",
-    cpicStreaming: "disabled",
+    cpicStreaming: "enabled",
   });
   assert.equal(delegated[0]!.logon, sourcePlan.logon);
   assert.equal(delegated[0]!.authentication, sourcePlan.authentication);
@@ -369,7 +369,7 @@ test("accepts a consistent target at every legal dispatcher port", () => {
       gatewayPort: dispatcherPort + 100,
       gatewayService: `sapgw${systemNumber}`,
       systemNumber,
-    });
+    }, "enabled");
     if (
       route.port !== dispatcherPort + 100 ||
       route.applicationServerService !== `sapdp${systemNumber}` ||
@@ -385,7 +385,7 @@ test("accepts a consistent target at every legal dispatcher port", () => {
       gatewayPort: 3707,
       gatewayService: "sapgw07",
       systemNumber: "07",
-    }),
+    }, "enabled"),
     {
       kind: "direct",
       host: "app.example.test",
@@ -393,7 +393,7 @@ test("accepts a consistent target at every legal dispatcher port", () => {
       port: 3707,
       applicationServerService: "sapdp07",
       sysnr: "07",
-      cpicStreaming: "disabled",
+      cpicStreaming: "enabled",
     },
   );
 });
@@ -514,7 +514,7 @@ test("routes both message-server lookup and selected gateway through SAProuter",
     port: 3307,
     applicationServerService: "sapdp07",
     sysnr: "07",
-    cpicStreaming: "disabled",
+    cpicStreaming: "enabled",
   });
   assert.deepEqual(delegated[0]!.requiredProviderCapabilities, [
     "direct-rfc-transport",

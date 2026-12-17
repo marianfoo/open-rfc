@@ -1,3 +1,4 @@
+import { rfcTextCodecForCodePage } from "../protocol/text-codec.js";
 import { randomUUID } from "node:crypto";
 import { arch, platform, release } from "node:os";
 import { types as nodeUtilTypes } from "node:util";
@@ -49,13 +50,22 @@ import {
 } from "../values/classic-int8.js";
 import {
   ClassicBcdConversionError,
+  nodeRfcBcdMode,
   snapshotClassicBcdMode,
 } from "../values/classic-bcd.js";
+import {
+  snapshotInvalidPackedMode,
+  type InvalidPackedMode,
+} from "../values/packed-decimal.js";
 import {
   createLiveRecursiveSerializerDecisionProvider,
   snapshotLiveRecursiveSerializerPolicy,
   type LiveRecursiveSerializerPolicy,
 } from "../values/recursive-serializer-classification.js";
+import {
+  markConvertedOutput,
+  trimNodeRfcTextOutput,
+} from "./node-rfc-text-output.js";
 import { snapshotRfcValue } from "../values/rfc-value-snapshot.js";
 import {
   languageSapToIso,
@@ -77,6 +87,11 @@ export type RfcObject = Readonly<Record<string, unknown>>;
 
 export interface RfcClientOptions {
   readonly bcd?: string | Function;
+  /**
+   * open-rfc extension: "raw" returns a packed field whose bytes are not a
+   * packed number as `hex:` text. The default, "error", fails the call.
+   */
+  readonly invalidPacked?: InvalidPackedMode;
   /** JavaScript representation for ABAP INT8; archived compatibility defaults to number. */
   readonly int8Mode?: ClassicInt8Mode;
   readonly stateless?: boolean;
@@ -275,7 +290,7 @@ export function projectNodeRfcNormalizationError(error: unknown): unknown {
   if (
     /^ashost must be a non-empty string or number$/u.test(error.message) ||
     /^one of ashost, mshost, or wshost is required$/u.test(error.message) ||
-    /^(?:gwhost|gwserv|port|sysnr|cpic_streaming) requires a selected ashost route$/u
+    /^(?:gwhost|gwserv|port|sysnr) requires a selected ashost route$/u
       .test(error.message)
   ) {
     return invalidParameter(
@@ -351,6 +366,7 @@ function ownDataValue(
 
 const RFC_CLIENT_OPTION_NAMES = Object.freeze([
   "bcd",
+  "invalidPacked",
   "int8Mode",
   "stateless",
   "timeout",
@@ -395,6 +411,7 @@ export function snapshotRfcClientOptions(
   validateRfcClientOptionSurface(input);
   const snapshot: {
     bcd?: string | Function;
+    invalidPacked?: InvalidPackedMode;
     int8Mode?: ClassicInt8Mode;
     stateless?: boolean;
     timeout?: number;
@@ -412,6 +429,7 @@ export function snapshotRfcClientOptions(
     if (
       (
         name === "bcd" ||
+        name === "invalidPacked" ||
         name === "int8Mode" ||
         name === "diagnostics" ||
         name === "recursiveSerializerPolicy" ||
@@ -436,6 +454,11 @@ export function snapshotRfcClientOptions(
                   "clientOptions.callbacks",
                 )!,
               ))
+            : name === "invalidPacked"
+              ? snapshotInvalidPackedMode(
+                  captured.value,
+                  "clientOptions.invalidPacked",
+                )
             : name === "int8Mode"
               ? snapshotClassicInt8Mode(captured.value, "clientOptions.int8Mode")
               : captured.value,
@@ -593,7 +616,9 @@ function applicationConnectionInfo(
     kernelRel: "",
     cpicConvId: "",
     progName: "open-rfc",
-    partnerBytesPerChar: "2",
+    partnerBytesPerChar: String(
+      rfcTextCodecForCodePage(info.peerCodePage)?.characterBytes ?? 2,
+    ),
     partnerSystemCodepage: info.peerCodePage,
     partnerIP: gatewayHost,
     partnerIPv6: "",
@@ -1249,7 +1274,11 @@ export class Client {
             parameters: input,
             notRequested,
             int8Mode: this.#clientOptions?.int8Mode ?? "number",
-            bcd: snapshotClassicBcdMode(this.#clientOptions?.bcd),
+            bcd: nodeRfcBcdMode(markConvertedOutput(
+              snapshotClassicBcdMode(this.#clientOptions?.bcd),
+            )),
+            returnImports: true,
+            invalidPacked: this.#clientOptions?.invalidPacked ?? "error",
           }),
           controller.signal,
         );
@@ -1260,7 +1289,7 @@ export class Client {
             return this.#replaceFatalLease(owner, lease, error);
           }
         }
-        return result;
+        return trimNodeRfcTextOutput(result);
       } catch (error) {
         if (error instanceof ClassicBcdConversionError) {
           const conversionFailure = invocationError(error);

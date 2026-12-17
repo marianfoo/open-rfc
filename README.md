@@ -235,8 +235,9 @@ npm record identify the released source and package.
   handlers through `clientOptions.callbacks`; handlers can return a named
   declared exception, unknown functions receive `FU_NOT_FOUND`, malformed
   callback traffic retires the session, and one outer call is limited to 64
-  callbacks. This path is protocol- and scripted-socket tested but has not been
-  live-qualified by this TypeScript implementation.
+  callbacks. Without any handlers, the call fails with
+  `RFC_NOT_FOUND`, as with `node-rfc`. This path has been tried on one live
+  release 758 system but is not part of the live-qualified beta claim.
 - WebSocket RFC business calls, Cloud Connector principal propagation, SNC,
   and X.509 are not supported and fail closed before business I/O when their
   required provider or authentication capability is absent.
@@ -244,8 +245,12 @@ npm record identify the released source and package.
   normalized function metadata explicitly reports no basXML support. Functions
   with basXML support or unknown capability still require a live serializer
   decision; basXML-required calls remain unsupported.
-- SNC, other SSO mechanisms, X.509, non-Unicode/MDMP partners, registered server
-  mode, Throughput, tRFC, qRFC, bgRFC, basXML, compression, and complete NW RFC
+- Single-byte non-Unicode partners are an implemented preview for classic
+  calls. The gateway's code page decides it; no parameter is needed. Only SAP
+  code page 1100 (ISO 8859-1) has been tried against a live system. See
+  [Non-Unicode partners](docs_page/routes.md#non-unicode-partners-preview).
+- SNC, other SSO mechanisms, X.509, double-byte non-Unicode and MDMP partners,
+  big-endian Unicode (code page 4102), registered server mode, Throughput, tRFC, qRFC, bgRFC, basXML, compression, and complete NW RFC
   SDK parity are not supported.
 
 The package summary is intentionally narrow: unknown or unavailable provider
@@ -255,16 +260,11 @@ implemented preview routes remain explicitly outside the beta support contract.
 ## Table-typed TABLES parameters
 
 Optional TABLES outputs are requested even when their inputs are omitted.
-Table-typed parameters require recursive metadata access; basXML-capable or
-unknown functions also require a supported serializer policy.
-
-For TABLES parameters whose metadata uses a table type (`EXID h`), only empty
-binary results are currently supported. Supplied, mandatory, or explicitly
-activated inputs fail before sending. A nonempty binary result fails after the function
-has executed and closes the connection; do not automatically repeat that call.
 Use `callOptions.notRequested` for outputs the application does not need.
-IMPORTING and CHANGING recursive xRFC inputs remain supported within the
-serializer policy boundary.
+
+TABLES parameters whose metadata uses a table type (`EXID h`) work like those
+that use a structure, and need no recursive metadata or serializer policy. Their
+rows must be flat, as ABAP requires for remote-enabled functions.
 
 ## Compatibility and guides
 

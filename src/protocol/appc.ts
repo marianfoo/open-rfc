@@ -13,6 +13,14 @@ export const APPC_EXTENDED_INITIALIZE_OPTIONS_LENGTH = 341;
 export const APPC_INITIALIZE_PARAMETERS_LENGTH = 373;
 export const APPC_PARTNER_PARAMETERS_LENGTH = 144;
 export const APPC_VECTOR_END_OF_MESSAGE = 0x04;
+/** The record belongs to a synchronous function: its sender waits for the peer. */
+export const APPC_INFO_SYNCHRONOUS = 0x01;
+/**
+ * Set by partners that send every reply fragment unasked (observed on
+ * SAP_BASIS 758). A kernel 7.22 partner leaves it clear and holds each further
+ * fragment until the client asks for it.
+ */
+export const APPC_INFO4_UNREQUESTED_FRAGMENTS = 0x02;
 /** Fixed SAP parameter tail carried by a compact F_SAP_SEND record. */
 export const APPC_FINAL_SAP_PARAMETER_LENGTH = 8;
 /** Largest admitted STSEND/F_ASEND_DATA application slice. */
@@ -22,11 +30,12 @@ export const MAX_APPC_ASYNC_SENDS_BEFORE_SYNC = 21;
 /** Backwards-compatible name for the evidenced 28,000-byte application slice. */
 export const MAX_APPC_DATA_FRAGMENT_LENGTH =
   MAX_APPC_APPLICATION_DATA_FRAGMENT_LENGTH;
-/** Protocol-wide signed INT4 ceiling; the configured default is much smaller. */
+/** Protocol-wide signed INT4 ceiling; the configured default is smaller. */
 export const MAX_APPC_OUTGOING_MESSAGE_LENGTH = 0x7fff_ffff;
-/** Two periodic barriers / 50 data chunks fit the bounded beta envelope. */
-export const DEFAULT_MAX_APPC_OUTGOING_MESSAGE_LENGTH = 1_400_000;
 export const DEFAULT_MAX_APPC_MESSAGE_LENGTH = 256 * 1024 * 1024;
+/** Local memory bound, not a partner limit: requests may be as large as replies. */
+export const DEFAULT_MAX_APPC_OUTGOING_MESSAGE_LENGTH =
+  DEFAULT_MAX_APPC_MESSAGE_LENGTH;
 export const DEFAULT_MAX_APPC_MESSAGE_FRAGMENTS = 65_536;
 /** SAP Note 63347: the peer ended the CPI-C conversation normally. */
 const APPC_RETURN_CODE_DEALLOCATED_NORMAL = 18;
@@ -265,6 +274,9 @@ export type AppcClientSetupState =
 export type AppcReceiveDisposition =
   | "accepted"
   | "normal-deallocation";
+
+/** Local request limits with diagnostics safe to expose before transmission. */
+export class AppcRequestLimitError extends RangeError {}
 
 /** A non-success CPI-C/APPC status returned by the peer. */
 export class AppcPeerReturnCodeError extends Error {
@@ -1103,7 +1115,7 @@ export function planOutgoingAppcDataFragments(
     throw new RangeError("outgoing APPC message length is unsafe");
   }
   if (messageApplicationDataLength > maxApplicationDataLength) {
-    throw new RangeError(
+    throw new AppcRequestLimitError(
       `CPIC application data length ${messageApplicationDataLength} exceeds configured ` +
       `limit ${maxApplicationDataLength}`,
     );
@@ -1150,7 +1162,7 @@ export function planOutgoingAppcDataFragments(
     messageApplicationDataLength <=
       MAX_APPC_APPLICATION_DATA_FRAGMENT_LENGTH;
   if (!useSingleRecord && cpicStreaming !== "enabled") {
-    throw new Error(
+    throw new AppcRequestLimitError(
       "CPIC streaming is disabled; enable this destination before sending more than 28000 application bytes",
     );
   }
@@ -1164,7 +1176,7 @@ export function planOutgoingAppcDataFragments(
     ? 1
     : dataFragmentCount + 1;
   if (fragmentCount > maxFragments) {
-    throw new RangeError(
+    throw new AppcRequestLimitError(
       `APPC fragment count ${fragmentCount} exceeds configured limit ${maxFragments}`,
     );
   }
@@ -1475,6 +1487,35 @@ export function encodeAppcDataRecord(input: AppcDataRecordInput): Buffer {
   );
 }
 
+/** Whether the partner waits for a request before sending the next fragment. */
+export function isAppcFragmentHeldByPartner(header: AppcHeader): boolean {
+  return (header.info & APPC_INFO_SYNCHRONOUS) !== 0 &&
+    (header.info4 & APPC_INFO4_UNREQUESTED_FRAGMENTS) === 0;
+}
+
+/**
+ * Encode the empty synchronous F_RECEIVE with which a client asks for the next
+ * fragment of an unfinished reply.
+ */
+export function encodeAppcReceiveRequest(input: {
+  readonly conversationId: Uint8Array;
+  readonly communicationIndex: number;
+  readonly connectionIndex: number;
+}): Buffer {
+  return encodeAppcRecord(
+    AppcFunction.Receive,
+    { conversationId: input.conversationId, info: APPC_INFO_SYNCHRONOUS },
+    encodeAppcAsyncDataInfo(
+      MAX_APPC_APPLICATION_DATA_FRAGMENT_LENGTH,
+      input.communicationIndex,
+      input.connectionIndex,
+    ),
+    0,
+    Buffer.alloc(0),
+    "APPC receive request",
+  );
+}
+
 function encodeAppcRecord(
   functionCode: AppcFunction,
   input: AppcRecordHeaderInput,
@@ -1585,7 +1626,11 @@ export class AppcClientSetupStateMachine {
       (this.#state === "send-continuation" &&
         (functionCode === AppcFunction.AsyncSendData ||
           functionCode === AppcFunction.SendData ||
-          functionCode === AppcFunction.Receive));
+          functionCode === AppcFunction.Receive)) ||
+      // Asking for the next reply fragment leaves the response pending.
+      (this.#state === "response-pending" &&
+        functionCode === AppcFunction.Receive &&
+        !isFinalDataRecord);
     if (!allowed) {
       throw new Error(
         `cannot send ${functionName(functionCode)} while APPC client is ${this.#state}`,
@@ -1746,7 +1791,8 @@ export function decodeAppcSynchronousSendAcknowledgement(
     header.time !== 0 ||
     header.info3 !== 0 ||
     header.timeout !== 0 ||
-    header.info4 !== 2 ||
+    // 2 in the captured Unicode evidence, 0 from a kernel 7.22 partner.
+    (header.info4 !== 2 && header.info4 !== 0) ||
     header.sequenceNumber !== 0 ||
     header.info !== 1 ||
     header.vector !== 0 ||

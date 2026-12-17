@@ -45,6 +45,7 @@ import {
 } from "./classic-temporal.js";
 import {
   projectClassicBcdOutput,
+  projectClassicPackedOutput,
   snapshotClassicBcdMode,
   type ClassicBcdMode,
 } from "./classic-bcd.js";
@@ -1553,7 +1554,8 @@ function canonicalBase64DecodedByteLength(
   if (
     value.length > maximum ||
     (value.length & 3) !== 0 ||
-    !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/u.test(value)
+    // A repeated group here overflows the regex stack on multi-megabyte values.
+    !/^[A-Za-z0-9+/]*={0,2}$/u.test(value)
   ) {
     throw new Error(`${path} contains non-canonical base64`);
   }
@@ -1672,7 +1674,7 @@ function decodedScalar(
       return padded;
     }
     case "P":
-      return projectClassicBcdOutput(
+      return projectClassicPackedOutput(
         decodePackedDecimal(
           encodePackedDecimal(text, field.ucLength, field.decimals, path),
           field.decimals,

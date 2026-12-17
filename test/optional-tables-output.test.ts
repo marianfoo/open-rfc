@@ -16,8 +16,9 @@ const metadata: RfcFunctionInterface = {
   parameters: [
     { parameterClass: "T", parameterName: "ROWS" },
     { parameterClass: "I", parameterName: "OPTIONAL_INPUT" },
-    { parameterClass: "C", parameterName: "OPTIONAL_CHANGING" },
+    { parameterClass: "C", parameterName: "OPTIONAL_CHANGING", defaultValue: "7" },
   ].map((parameter, index) => ({
+    defaultValue: "",
     ...parameter,
     tableName: "",
     fieldName: "",
@@ -26,7 +27,6 @@ const metadata: RfcFunctionInterface = {
     offset: 0,
     internalLength: 4,
     decimals: 0,
-    defaultValue: "",
     parameterText: "",
     optional: true,
   })),
@@ -76,7 +76,7 @@ for (const rows of [[], [42]]) {
   test(`omitted optional TABLES decodes ${rows.length} returned rows`, () => {
     assert.deepEqual(
       decodeClassicRfcInvocationResult(metadata, response(rows), new Map()),
-      { ROWS: rows },
+      { ROWS: rows, OPTIONAL_CHANGING: 0 },
     );
   });
 }
@@ -89,7 +89,7 @@ for (const option of ["notRequested", "deactivated"] as const) {
     assert.deepEqual(named(fields, CpicTag.TableName), []);
     assert.deepEqual(
       decodeClassicRfcInvocationResult(metadata, [{ tag: CpicTag.End, value: Buffer.alloc(0) }], new Map(), options),
-      { ROWS: [] },
+      { ROWS: [], OPTIONAL_CHANGING: 0 },
     );
   });
 }

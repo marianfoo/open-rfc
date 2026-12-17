@@ -67,12 +67,13 @@ return them from a diagnostics endpoint.
 | `callOptions.timeout` | Per-call timeout in **seconds**; overrides the client default. Its clock includes time waiting behind an earlier serialized client operation. |
 | `callOptions.notRequested` | Unique non-empty output parameter names that SAP should not return. This changes backend `IS REQUESTED` behavior; it is not only local filtering. |
 | `clientOptions.bcd` | BCD/DECF output projection: `"string"` (default), `"number"`, or a converter function receiving canonical decimal text. |
+| `clientOptions.invalidPacked` | What to do with a BCD/PACKED value whose bytes are not a packed number: `"error"` (default) fails the call, `"raw"` returns the bytes as text, such as `"hex:0000F0707A45687F000090"`. That text does not go through `clientOptions.bcd` and cannot be sent back. Values in nested tables and structures (xRFC) are not covered. |
 | `clientOptions.int8Mode` | INT8 output projection: `"number"` (compatibility default), `"bigint"`, or `"string"`. Unsafe number values are rejected. |
 | `clientOptions.stateless` | When `true`, reset server context after each call before reusing the session. |
 | `clientOptions.logLevel` | Accepted non-negative compatibility log level. |
 | `clientOptions.diagnostics` | Optional bounded structured diagnostic emitter. Never emit RFC inputs, outputs, or credentials from application wrappers. |
 | `clientOptions.recursiveSerializerPolicy` | Advanced open-rfc extension for recursive (nested table or structure) sends. Shape: `{ profile, observation: { defaultSerializer, basxmlDisabledSerializer } }`, where `profile` is `"abap-7.50"` or `"abap-7.58"`, `defaultSerializer` is `"classic-xrfc"`, `"basxml"` or `"unsupported"`, and `basxmlDisabledSerializer` is `"classic-xrfc"` or `"unsupported"`. Omit it unless the exact artifact's published support record supports the selected partner and value graph. Without a policy, recursive calls use classic xRFC only when function metadata explicitly says basXML is unsupported; basXML-capable or unknown functions fail closed. |
-| `clientOptions.callbacks` | Preview handlers for server-initiated `DESTINATION 'BACK'` calls, keyed by exact RFM name. A handler receives owned raw classic-RFC values plus `{ callbackIndex, signal }` and must synchronously return a plain own-data `{ exports?, tables?, xrfcParameters? }` or `{ exception }` response. Returned parameter names must be present in `request.requestedOutputs`; each raw xRFC result name must match its XML root. Unknown callback RFMs receive `FU_NOT_FOUND`; malformed, unconfigured, asynchronous, or excessive callback activity fails closed. |
+| `clientOptions.callbacks` | Preview handlers for server-initiated `DESTINATION 'BACK'` calls, keyed by exact RFM name. A handler receives owned raw classic-RFC values plus `{ callbackIndex, signal }` and must synchronously return a plain own-data `{ exports?, tables?, xrfcParameters? }` or `{ exception }` response. Returned parameter names must be present in `request.requestedOutputs`; each raw xRFC result name must match its XML root. Unknown callback RFMs receive `FU_NOT_FOUND`. Without any handlers, the outer call fails with `RFC_NOT_FOUND` and the session is replaced, as with `node-rfc`. Malformed, asynchronous, or excessive callback activity fails closed. |
 
 `cancel()` signals active calls and resolves after signaling; await the original
 call promise or callback for its terminal outcome. A timeout or cancellation is
@@ -86,14 +87,24 @@ exact release support record explicitly supports your
 graph, omit the option. Such calls proceed without a policy only when function
 metadata explicitly excludes basXML and the value graph is supported.
 
-Optional TABLES outputs are requested even when their inputs are omitted,
-which can require additional recursive metadata authorization. For TABLES
-parameters described by a table type (`EXID h`), supplied, mandatory, or
-explicitly activated inputs are unsupported and fail before sending; only empty binary
-outputs can be decoded. A nonempty binary output fails after execution and
-retires the connection. Suppress unneeded outputs with `notRequested`; do not
-automatically replay a call after a response failure. Recursive IMPORTING and
-CHANGING xRFC inputs are unaffected.
+As with node-rfc, the result of a `Client` call also contains every IMPORTING
+parameter: the supplied value in its ABAP form, or the initial value if you
+omitted it. An omitted optional structure is returned as an empty object.
+
+A function can declare an IMPORTING and an EXPORTING parameter with the same name
+and type. As with the NW RFC SDK, this is one in/out parameter: pass the input
+and read the output under the same name.
+
+CHANGING parameters follow node-rfc. If you omit one, its initial value is sent
+and its result is returned, even when the parameter is optional. An optional one
+with a default declared in ABAP is left out instead, so that the default applies,
+and the result contains its initial value. `notRequested` leaves a CHANGING or
+IMPORTING parameter out only when you supply no value for it.
+
+Optional TABLES outputs are requested even when their inputs are omitted.
+Suppress unneeded outputs with `notRequested`. TABLES parameters described by a
+table type (`EXID h`) work like those described by a structure. Their rows must
+be flat, as ABAP requires for remote-enabled functions.
 
 Callback handlers execute while the outer call owns its physical session. Do
 not call the same client or await work from a handler. Interpret and construct
@@ -139,7 +150,7 @@ closed.
 | `gwhost` | Optional gateway TCP host while `ashost` remains the CPIC application-server identity. |
 | `gwserv` / `port` | Optional gateway service or TCP port. Default is `33NN` from `sysnr`; `gwserv` also accepts `sapgwNN`. |
 | `lang` | Optional case-sensitive SAP key (`E`, `1`, `a`) or case-insensitive ISO code (`EN`, `ZH`, `AF`); defaults to `E`. Logon currently supports ASCII letters and digits only. |
-| `cpic_streaming` | Optional `"disabled"` (default) or explicitly enabled `"enabled"`. |
+| `cpic_streaming` | Optional `"enabled"` (default) or `"disabled"`. |
 | `saprouter` | Implemented preview. The scoped first beta does not support this route even when the syntax validates and a connection succeeds. |
 
 ### BTP Connectivity SOCKS5 (unsupported preview)
@@ -155,11 +166,15 @@ These fields select only a direct explicit-user route. The caller owns OAuth tok
 acquisition and refresh. The low-level SOCKS5 transport is internal and is not
 exported from the package root.
 
-`cpic_streaming: "enabled"` is an advanced, target-specific opt-in, not a
-workaround for a rejected large request. The default `"disabled"` path is the
-public starting point. Use `"enabled"` only when the exact release record and
-target documentation explicitly support streaming for the selected partner;
-otherwise keep it disabled and use compact requests.
+A request over 28,000 application bytes is sent as a CPIC stream, as with
+`node-rfc`. Smaller requests are sent as one record and do not depend on
+`cpic_streaming`. Set `cpic_streaming: "disabled"` for a partner that does not
+accept streams; larger requests then fail before anything is sent. The error key is
+`RFC_SERIALIZATION_FAILURE` and the message names the limit.
+
+With streaming enabled, one request can carry up to 256 MiB of application data,
+the same as one reply. This is a client-side memory bound; larger requests are
+rejected before anything is sent.
 
 ### Message server (unsupported preview)
 
@@ -171,6 +186,7 @@ otherwise keep it disabled and use compact requests.
 | `client` | Required SAP client. |
 | `user`, `passwd` | Required together for password logon to the selected application server. |
 | `user`, `mysapsso2` | Preview alternative ticket logon; `passwd` must be absent. |
+| `cpic_streaming` | Optional `"enabled"` (default) or `"disabled"`, for the selected application server. |
 | `msserv` | Optional TCP service or port. Without it, the resolver uses `sapms<SID>`. |
 | `lang` | Optional case-sensitive SAP key (`E`, `1`, `a`) or case-insensitive ISO code (`EN`, `ZH`, `AF`); defaults to `E`. Logon currently supports ASCII letters and digits only. |
 
@@ -374,14 +390,14 @@ unless metadata says otherwise.
 
 | ABAP family | JavaScript representation |
 |---|---|
-| CHAR | `string`; input is width-checked and space-padded, output trailing padding is trimmed. |
+| CHAR | `string`; input is width-checked and space-padded, output trailing whitespace is removed. |
 | NUMC | Digit-only `string`; input is width-checked and left-zero-padded. |
 | DATE, TIME | Canonical digit strings; an initial ABAP value is `""`. |
-| STRING | `string`. |
+| STRING | `string`. As in `node-rfc`, trailing whitespace (spaces, tabs, line breaks) of the output is removed, so a STRING that ends in a line break comes back without it. The input is sent unchanged. |
 | BYTE, XSTRING | `Uint8Array` / `Buffer`. Inbound xRFC XSTRING accepts canonical Base64 with SAP MIME-style CR/LF wrapping; spaces and other non-canonical text remain invalid. |
 | INT1, INT2, INT4 | `number`. |
 | INT8 | Modern API: `bigint`. Classic API: safe `number` by default, or explicit bigint/string mode. |
-| BCD/PACKED, DECF16/34 | Precision-preserving decimal `string` by default; classic callers may select number or a converter. |
+| BCD/PACKED, DECF16/34 | Precision-preserving decimal `string` by default; classic callers may select number or a converter. As in `node-rfc`, `Client` returns a zero in a BCD/PACKED field without decimals as `""`, also to the converter. |
 | Structures and tables | Plain data objects and arrays validated against bounded metadata. |
 
 ## Errors and connection disposition

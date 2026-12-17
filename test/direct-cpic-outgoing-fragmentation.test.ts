@@ -439,15 +439,34 @@ test("disabled default rejects a streamed request before I/O and remains reusabl
   });
   assert.equal(inspectCpicRequestAppcFraming(streamed).applicationDataLength, 28_001);
 
+  // Only a known planner rejection may supply detail in a public error.
+  const invalid = new Proxy(streamed, {
+    getPrototypeOf() {
+      throw new Error("untrusted request detail");
+    },
+  });
+  await assert.rejects(session.exchange(invalid), (error: unknown) => {
+    const failure = (error as { failure?: { message?: unknown } }).failure;
+    assert.equal(failure?.message, "RFC request could not be encoded for APPC");
+    return true;
+  });
+
   await assert.rejects(session.exchange(streamed), (error: unknown) => {
     const failure = (error as {
       readonly failure?: {
         readonly category?: unknown;
         readonly disposition?: unknown;
+        readonly message?: unknown;
       };
     }).failure;
     assert.equal(failure?.category, RfcFailureCategory.Serialization);
     assert.equal(failure?.disposition, RfcConnectionDisposition.Reusable);
+    // The public error carries only this message: it must say why the request
+    // was refused.
+    assert.match(
+      String(failure?.message),
+      /^RFC request could not be encoded for APPC: CPIC streaming is disabled/,
+    );
     return true;
   });
   assert.equal(peer.regularRequestCount(0), 0);
@@ -523,7 +542,30 @@ test("unexpected APPC controls at a barrier are terminal and send no terminator"
   }
 });
 
-test("direct session rejects 1400001 application bytes before I/O and stays reusable", async (t) => {
+test("direct session streams a request far above 1.4 MB", async (t) => {
+  const peer = await ScriptedRfcPeer.start([{
+    replies: [{ kind: "fields", fields: successfulRegularFields() }],
+  }]);
+  t.after(() => peer.close());
+  const session = await DirectCpicSession.open({
+    host: "127.0.0.1",
+    port: peer.port,
+    applicationServerService: "sapdp00",
+    localAddress: "127.0.0.1",
+    operationTimeoutMs: 10_000,
+    cpicStreaming: "enabled",
+  });
+  await session.logonAndPing({
+    client: "001",
+    user: "RFCUSR",
+    password: ["not-a-real", "password"].join("-"),
+  });
+  await session.exchange(requestWithExactApplicationLength(7_000_000));
+  assert.equal(peer.streamedApplicationBytes(0), 7_000_000);
+  await session.close();
+});
+
+test("direct session rejects an oversized request before I/O and stays reusable", async (t) => {
   const peer = await ScriptedRfcPeer.start([{
     replies: [{ kind: "fields", fields: successfulRegularFields() }],
   }]);
@@ -541,9 +583,8 @@ test("direct session rejects 1400001 application bytes before I/O and stays reus
     user: "RFCUSR",
     password: ["not-a-real", "password"].join("-"),
   });
-  const oversized = requestWithExactApplicationLength(
-    DEFAULT_MAX_APPC_OUTGOING_MESSAGE_LENGTH + 1,
-  );
+  // The length check precedes any copy or parsing, so the content is irrelevant.
+  const oversized = Buffer.alloc(DEFAULT_MAX_APPC_OUTGOING_MESSAGE_LENGTH + 9);
 
   await assert.rejects(session.exchange(oversized), (error: unknown) => {
     const failure = (error as {
@@ -555,7 +596,7 @@ test("direct session rejects 1400001 application bytes before I/O and stays reus
     }).failure;
     assert.equal(failure?.category, RfcFailureCategory.Serialization);
     assert.equal(failure?.disposition, RfcConnectionDisposition.Reusable);
-    assert.match(String(failure?.cause), /limit 1400000/);
+    assert.match(String(failure?.cause), /exceeds the direct CPIC request envelope/);
     return true;
   });
   assert.equal(peer.regularRequestCount(0), 0);
@@ -938,6 +979,8 @@ test("invokeClassicWithMetadata snapshots input and activation state at the sess
       ...metadata.parameters[0]!,
       parameterClass: "C",
       parameterName: "OPTIONAL_CHANGING",
+      // A declared default keeps the omitted parameter out of the request.
+      defaultValue: "SPACE",
     })]),
   });
   let ownKeysCalls = 0;
@@ -1025,7 +1068,7 @@ test("invokeClassic retains nested input while structure metadata is pending", a
         offset: 0,
         internalLength: 1,
         decimals: 0,
-        defaultValue: "",
+        defaultValue: "SPACE",
         parameterText: "",
         optional: true,
       }),

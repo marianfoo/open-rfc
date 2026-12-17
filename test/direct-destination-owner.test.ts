@@ -1672,6 +1672,69 @@ test("falls back to an independent flat descriptor for an incomplete optional DD
   await owner.retire();
 });
 
+test("a supplied structure still loads its definition when listed in notRequested", async () => {
+  const { owner } = ownerFixture({
+    async getFunctionInterface(_session, name) {
+      return functionInterface(name, true);
+    },
+    async invoke(_session, _metadata, _input, structures) {
+      return { loaded: structures.has("ZLINE") };
+    },
+  });
+  const lease = await owner.acquireApplication();
+  try {
+    const result = await owner.invoke(lease, {
+      functionName: "Z_INPUT",
+      parameters: { INPUT: { VALUE: 1 } },
+      notRequested: new Set(["INPUT"]),
+    });
+    assert.deepEqual(result, { loaded: true });
+  } finally {
+    await owner.releaseApplication(lease, { reusable: true });
+    await owner.retire();
+  }
+});
+
+for (const connections of [1, 6]) {
+  test(`loads many structures within the repository limits (${connections} connections)`, async () => {
+    const functionName = "Z_MANY_STRUCTURES";
+    const names = Array.from({ length: 40 }, (_, index) => `ZLINE${index}`);
+    const base = functionInterface(functionName, true);
+    const metadata = Object.freeze({
+      ...base,
+      parameters: Object.freeze(names.map((tableName, index) => Object.freeze({
+        ...base.parameters[0]!,
+        parameterName: `INPUT${index}`,
+        tableName,
+      }))),
+    });
+    const { owner } = ownerFixture({
+      repositoryMaxConnections: connections,
+      async getFunctionInterface(_session, name) {
+        return name === functionName ? metadata : functionInterface(name);
+      },
+      async getStructureDefinition(_session, name) {
+        return Object.freeze({ ...STRUCTURE, name });
+      },
+      async invoke(_session, _metadata, _input, structures) {
+        return Object.freeze({ NAMES: [...structures.keys()].sort() });
+      },
+    });
+    const lease = await owner.acquireApplication();
+    assert.deepEqual(
+      await owner.invoke(lease, {
+        functionName,
+        parameters: Object.fromEntries(
+          names.map((_, index) => [`INPUT${index}`, { VALUE: index }]),
+        ),
+      }),
+      { NAMES: [...names].sort() },
+    );
+    await owner.releaseApplication(lease, { reusable: true });
+    await owner.retire();
+  });
+}
+
 test("keeps an incomplete required table closure as a reusable pre-wire failure", async () => {
   const functionName = "Z_REQUIRED_TABLE_DDIC_FAILURE";
   const metadata = deepTableFunctionInterface(functionName);

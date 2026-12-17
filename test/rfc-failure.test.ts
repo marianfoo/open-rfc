@@ -71,6 +71,9 @@ function expectedDisposition(context: {
       ? RfcConnectionDisposition.Reusable
       : RfcConnectionDisposition.UnknownClose;
   }
+  if (context.category === RfcFailureCategory.NotFound) {
+    return RfcConnectionDisposition.Close;
+  }
   if (context.category === RfcFailureCategory.MalformedProtocol) {
     return RfcConnectionDisposition.UnknownClose;
   }
@@ -107,6 +110,7 @@ test("maps every failure category to its language-neutral SAP group and code", (
     [RfcFailureCategory.Canceled, [4, 7]],
     [RfcFailureCategory.Timeout, [4, 8]],
     [RfcFailureCategory.MalformedProtocol, [5, 11]],
+    [RfcFailureCategory.NotFound, [5, 17]],
   ]);
 
   for (const category of Object.values(RfcFailureCategory)) {

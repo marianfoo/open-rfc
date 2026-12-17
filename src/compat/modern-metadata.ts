@@ -1,8 +1,9 @@
 import type { RfcFunintParameter } from "../protocol/classic-rfc.js";
 import type { RfcFunctionInterface } from "../metadata/rfc-function-interface.js";
-import type {
-  RfcStructureDefinition,
-  RfcStructureField,
+import {
+  structureCharacterBytes,
+  type RfcStructureDefinition,
+  type RfcStructureField,
 } from "../metadata/rfc-structure-definition.js";
 import type {
   RecursiveMetadataField,
@@ -78,12 +79,15 @@ function abapType(exid: string): string {
   return name;
 }
 
-function fieldLength(field: RfcStructureField): number {
+function fieldLength(
+  field: RfcStructureField,
+  characterBytes: 1 | 2,
+): number {
   if (["C", "N", "D", "T"].includes(field.exid)) {
-    if (field.internalLength % 2 !== 0) {
+    if (field.internalLength % characterBytes !== 0) {
       throw new Error(`${field.fieldName} has an odd Unicode character width`);
     }
-    return field.internalLength / 2;
+    return field.internalLength / characterBytes;
   }
   return field.internalLength;
 }
@@ -121,13 +125,14 @@ function alignedOffset(offset: number, alignment: number): number {
 function fieldMetadata(
   field: RfcStructureField,
   offset: number,
+  length: number,
 ): ModernMetadataParameter {
   return Object.freeze({
     name: field.fieldName,
     nwrfcType: typeName(field.exid),
     abapType: abapType(field.exid),
     format: format(field.exid),
-    length: fieldLength(field),
+    length,
     decimals: field.decimals,
     offset,
   });
@@ -140,8 +145,8 @@ function structureFieldsMetadata(
   let end = 0;
   for (const field of structure.fields) {
     const offset = alignedOffset(end, nucAlignment(field.exid));
-    const length = fieldLength(field);
-    result.push(fieldMetadata(field, offset));
+    const length = fieldLength(field, structureCharacterBytes(structure));
+    result.push(fieldMetadata(field, offset, length));
     end = offset + length;
   }
   return Object.freeze(result);

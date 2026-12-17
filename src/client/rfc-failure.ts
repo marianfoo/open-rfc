@@ -21,6 +21,8 @@ export enum RfcFailureCategory {
   Canceled = "canceled",
   Timeout = "timeout",
   MalformedProtocol = "malformedProtocol",
+  /** The server called a client-side function that is not registered. */
+  NotFound = "notFound",
 }
 
 export enum RfcFailureOrigin {
@@ -103,6 +105,7 @@ export enum RfcFailureCode {
   VersionMismatch = 10,
   InvalidProtocol = 11,
   SerializationFailure = 12,
+  NotFound = 17,
   NotSupported = 18,
   IllegalState = 19,
   InvalidParameter = 20,
@@ -124,6 +127,7 @@ export type RfcFailureCodeString =
   | "RFC_VERSION_MISMATCH"
   | "RFC_INVALID_PROTOCOL"
   | "RFC_SERIALIZATION_FAILURE"
+  | "RFC_NOT_FOUND"
   | "RFC_NOT_SUPPORTED"
   | "RFC_ILLEGAL_STATE"
   | "RFC_INVALID_PARAMETER"
@@ -229,6 +233,11 @@ interface CodePolicy {
 
 const CODE_POLICY: Readonly<Record<RfcFailureCategory, CodePolicy>> =
   Object.freeze({
+    [RfcFailureCategory.NotFound]: Object.freeze({
+      group: RfcFailureGroup.ExternalRuntimeFailure,
+      code: RfcFailureCode.NotFound,
+      codeString: "RFC_NOT_FOUND",
+    }),
     [RfcFailureCategory.InvalidState]: Object.freeze({
       group: RfcFailureGroup.ExternalRuntimeFailure,
       code: RfcFailureCode.IllegalState,
@@ -390,6 +399,7 @@ export function resolveRfcFailurePolicy(
           ? RfcConnectionDisposition.Reusable
           : RfcConnectionDisposition.UnknownClose;
       break;
+    case RfcFailureCategory.NotFound:
     case RfcFailureCategory.Communication:
     case RfcFailureCategory.Logon:
     case RfcFailureCategory.AbapRuntime:

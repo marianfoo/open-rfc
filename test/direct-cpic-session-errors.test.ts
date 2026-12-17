@@ -125,12 +125,16 @@ test("sends a MYSAPSSO2 ticket through the allocated CPIC socket without a passw
   await session.close();
 });
 
-test("rejects a gateway that does not select little-endian Unicode code page 4103", async (t) => {
+test("rejects a gateway that does not select a supported partner code page", async (t) => {
+  const unsupported = (codePage: string) => ({
+    name: `code page ${codePage}`,
+    script: { gatewayCodePage: codePage },
+    expected: new RegExp(`partner code page ${codePage} is not supported`, "u"),
+  });
   const cases = [
-    {
-      name: "big-endian Unicode",
-      script: { gatewayCodePage: "4102" },
-    },
+    // Big-endian Unicode, then a double-byte page.
+    unsupported("4102"),
+    unsupported("8000"),
     {
       name: "code-page option not accepted",
       script: {
@@ -141,17 +145,14 @@ test("rejects a gateway that does not select little-endian Unicode code page 410
           GatewayAcceptInfo.ExtendedInitOptions |
           GatewayAcceptInfo.DistributedTrace,
       },
+      expected: /gateway did not negotiate a partner code page/u,
     },
-  ] as const;
+  ];
 
   for (const current of cases) {
     const peer = await ScriptedRfcPeer.start([current.script]);
     t.after(() => peer.close());
-    await assert.rejects(
-      allocatedSession(peer),
-      /only little-endian Unicode partner code page 4103 \(M12\)/u,
-      current.name,
-    );
+    await assert.rejects(allocatedSession(peer), current.expected, current.name);
   }
 });
 

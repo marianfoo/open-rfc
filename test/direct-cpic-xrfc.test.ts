@@ -15,7 +15,10 @@ import {
   normalizeRecursiveMetadataGraph,
 } from
   "../src/metadata/recursive-metadata.js";
-import type { RfcStructureDefinition } from "../src/metadata/rfc-structure-definition.js";
+import {
+  tableTypeRowDefinition,
+  type RfcStructureDefinition,
+} from "../src/metadata/rfc-structure-definition.js";
 import { classifyRecursiveSerializer } from
   "../src/values/recursive-serializer-classification.js";
 import { CpicTag, type CpicField } from "../src/protocol/cpic.js";
@@ -725,12 +728,15 @@ test("caller BCD converter failure leaves the fully consumed session reusable", 
 });
 
 for (const policy of ["qualified", "missing"] as const) {
-  test(`recursive TABLES input is rejected without sending (${policy} provider)`, async (t) => {
+  test(`TABLES input with STRING rows is rejected without sending (${policy} provider)`, async (t) => {
     const tableMetadata: RfcFunctionInterface = {
       ...metadata,
       parameters: [{ ...metadata.parameters[1]!, parameterClass: "T", optional: true }],
     };
     const parameter = tableMetadata.parameters[0]!;
+    const rowDefinitions = new Map([
+      ["Z_DEEP_T", tableTypeRowDefinition("Z_DEEP_T", line)],
+    ]);
     const tableGraph = normalizeRecursiveMetadataGraph({
       FUNCTIONNAMES: [{ FUNCTIONNAME: metadata.name, BASXML_SUPPORTED: "", UDAT: "20260716", UTIME: "010203" }],
       DATATYPESCONT: [
@@ -763,16 +769,15 @@ for (const policy of ["qualified", "missing"] as const) {
     for (const input of [{ IN: [] }, { IN: [{ STR: "request", XSTR: Buffer.of(0) }] }, {}]) {
       await assert.rejects(
         session.invokeClassicWithMetadata(
-          tableMetadata, input, structures, undefined, { activated: new Set(["IN"]) }, tableGraph,
+          tableMetadata, input, rowDefinitions, undefined, { activated: new Set(["IN"]) }, tableGraph,
         ),
-        policy === "qualified"
-          ? /recursive TABLES input encoding is not implemented/u
-          : /recursive TABLES input encoding is not implemented|live-decision-required/u,
+        /IN classic TABLES rows cannot contain STRING\/XSTRING fields/u,
       );
       assert.equal(peer.regularRequestCount(0), 0);
       assert.equal(session.state, "authenticated");
     }
-    assert.equal(decisions, policy === "qualified" ? 3 : 0);
+    // Binary TABLES rows never use a recursive serializer.
+    assert.equal(decisions, 0);
     await session.ping();
     assert.equal(peer.regularRequestCount(0), 1);
   });

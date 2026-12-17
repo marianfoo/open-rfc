@@ -158,3 +158,30 @@ export function decodePackedDecimal(
   return `${negative && nonzero ? "-" : ""}${integer}` +
     (decimals === 0 ? "" : `.${fraction}`);
 }
+
+/** Reading of a packed field whose bytes are not a packed number. */
+export type InvalidPackedMode = "error" | "raw";
+
+export function snapshotInvalidPackedMode(
+  value: unknown,
+  label = "invalidPacked",
+): InvalidPackedMode {
+  if (value === undefined) return "error";
+  if (value === "error" || value === "raw") return value;
+  throw new TypeError(`${label} must be "error" or "raw"`);
+}
+
+/**
+ * Return the bytes as `hex:` text if they are not a packed number, which
+ * decodePackedDecimal would reject.
+ */
+export function rawInvalidPacked(value: Uint8Array, decimals = 0): string | undefined {
+  const length = intrinsicUint8ArrayByteLength(value);
+  geometry(length, decimals, "packed decimal");
+  const hex = snapshotUint8Array(
+    value,
+    "packed decimal",
+    length,
+  ).toString("hex").toUpperCase();
+  return /^(?:\d+[A-F]|0+)$/u.test(hex) ? undefined : `hex:${hex}`;
+}

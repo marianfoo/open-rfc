@@ -1,3 +1,5 @@
+import type { RfcTextCodec } from "./text-codec.js";
+
 /**
  * Error-related RFCPRO identifiers used in classic RFC response envelopes.
  *
@@ -143,6 +145,8 @@ export interface RfcErrorEnvelope {
 export interface RfcErrorEnvelopeDecodeOptions {
   /** Initial logon may reject before Unicode text has been negotiated. */
   readonly textEncoding?: "utf16le" | "ascii";
+  /** Negotiated single-byte partner encoding; overrides `textEncoding`. */
+  readonly text?: RfcTextCodec;
   readonly maxTextByteLength?: number;
   /** Aggregate limit across all encoded error facts. */
   readonly maxTotalTextByteLength?: number;
@@ -333,6 +337,21 @@ function hasAnyTag(
   return false;
 }
 
+function decodeSingleByteText(
+  value: Uint8Array,
+  tag: number,
+  text: RfcTextCodec,
+): string {
+  if (value.includes(0)) {
+    protocolError(
+      "RFC_ERROR_ENVELOPE_EMBEDDED_NUL",
+      `RFCPRO error fact ${tagText(tag)} contains NUL`,
+    );
+  }
+  return text.decode(value, `RFCPRO error fact ${tagText(tag)}`)
+    .replace(/ +$/u, "");
+}
+
 /**
  * Normalize and classify the error/control portion of a decoded RFCPRO response.
  * The caller remains responsible for the outer CPIC prefix, chained closing-tag
@@ -346,6 +365,9 @@ export function decodeRfcErrorEnvelope(
   if (textEncoding !== "utf16le" && textEncoding !== "ascii") {
     throw new RangeError("textEncoding must be utf16le or ascii");
   }
+  const singleByteText = options.text?.characterBytes === 1
+    ? options.text
+    : undefined;
   const maxTextByteLength =
     options.maxTextByteLength ?? DEFAULT_MAX_RFC_ERROR_TEXT_BYTE_LENGTH;
   const maxTotalTextByteLength =
@@ -474,7 +496,9 @@ export function decodeRfcErrorEnvelope(
       }
       totalTextByteLength += value.byteLength;
       present.add(tag);
-      values.set(tag, textEncoding === "ascii"
+      values.set(tag, singleByteText !== undefined
+        ? decodeSingleByteText(value, tag, singleByteText)
+        : textEncoding === "ascii"
         ? decodeStrictAscii(value, tag)
         : decodeStrictUtf16Le(value, tag, maxTextByteLength));
       provenance.push(Object.freeze({ tag, ordinal, byteLength: value.byteLength }));
