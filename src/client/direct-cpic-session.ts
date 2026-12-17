@@ -1677,7 +1677,11 @@ export class DirectCpicSession {
         establishedSession: this.#authenticated,
         reasonCode: "RFC_APPC_REQUEST_ENCODING_FAILED",
         key: "RFC_SERIALIZATION_FAILURE",
-        message: "RFC request could not be encoded for APPC",
+        // The public error carries only this message, so keep the planner's
+        // reason (for example a disabled CPIC streaming policy) visible.
+        message: cause instanceof Error && cause.message !== ""
+          ? `RFC request could not be encoded for APPC: ${cause.message}`
+          : "RFC request could not be encoded for APPC",
         cause,
       }));
     }
