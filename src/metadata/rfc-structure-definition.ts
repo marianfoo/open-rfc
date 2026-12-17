@@ -101,6 +101,8 @@ function requiredScalar(
 /**
  * Detect the distinct DDIC line structure described for a queried table type.
  * Ordinary structures return undefined; mixed row owners are malformed.
+ * Some releases put one `L` row before the fields. It belongs to the table type
+ * and names its line structure.
  */
 export function detectRfcStructureDefinitionRowName(
   queriedName: string,
@@ -119,8 +121,13 @@ export function detectRfcStructureDefinitionRowName(
   let rowName: string | undefined;
   for (const row of fieldTable.rows) {
     const field = decodeRfcFieldsRow(row);
-    if (rowName === undefined) rowName = field.tableName;
-    else if (field.tableName !== rowName) {
+    if (rowName === undefined) {
+      rowName = field.exid === "L" && field.tableName === queriedName
+        ? field.fieldName
+        : field.tableName;
+      if (rowName !== field.tableName) continue;
+    }
+    if (field.tableName !== rowName) {
       throw new Error(
         `RFC_FIELDS rows belong to multiple structures: ${rowName} and ` +
           `${field.tableName}`,
@@ -128,6 +135,23 @@ export function detectRfcStructureDefinitionRowName(
     }
   }
   return rowName === queriedName ? undefined : rowName;
+}
+
+/**
+ * Describe the rows of a table type under the name of that type, which is the
+ * name the function metadata and the metadata repository use.
+ */
+export function tableTypeRowDefinition(
+  typeName: string,
+  row: RfcStructureDefinition,
+): RfcStructureDefinition {
+  return Object.freeze({
+    name: typeName,
+    byteLength: row.byteLength,
+    fields: Object.freeze(
+      row.fields.map((field) => Object.freeze({ ...field, tableName: typeName })),
+    ),
+  });
 }
 
 /** Normalize and validate RFC_GET_STRUCTURE_DEFINITION output. */

@@ -12,6 +12,7 @@ import {
 import {
   classicInvocationRecursiveMetadataParameters,
   classifyClassicInvocationMetadataNeeds,
+  isTableTypedTablesParameter,
 } from "../client/classic-invocation.js";
 import type {
   ClassicRfcInvocationOptions,
@@ -2141,7 +2142,7 @@ export class DirectDestinationOwner {
         const structureNames = new Set<string>();
         const recursiveContainerParameters = metadata.parameters.filter(
           (parameter) =>
-            parameter.exid === "u" &&
+            (parameter.exid === "u" || isTableTypedTablesParameter(parameter)) &&
             metadataNeeds.containerParameters.has(parameter.parameterName),
         );
         const recursiveParameterIndex =
@@ -2152,6 +2153,7 @@ export class DirectDestinationOwner {
         for (const parameter of recursiveContainerParameters) {
           if (
             recursiveGraph !== undefined &&
+            !isTableTypedTablesParameter(parameter) &&
             resolveRecursiveXrfcParameterFromIndex(
               recursiveGraph,
               recursiveParameterIndex!,

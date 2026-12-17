@@ -157,6 +157,40 @@ export function decodeDdIfDfiesRow(value: Uint8Array): DecodedDfiesField {
   });
 }
 
+/**
+ * Return the row type of a table type, or undefined for any other object.
+ * DDIF_FIELDINFO_GET lists no fields for a table type, so its row type has to
+ * be looked up next.
+ */
+export function detectDdIfTableTypeRowName(
+  typeName: string,
+  fields: readonly CpicField[],
+): string | undefined {
+  const result = decodeClassicRfcResult(fields);
+  if (decodeAbapChar(requiredScalar(result, "DDOBJTYPE")) !== "TTYP") {
+    return undefined;
+  }
+  const value = requiredScalar(result, "X030L_WA");
+  if (value.byteLength < X030L_MINIMUM_UNICODE_LENGTH) {
+    throw new RangeError(
+      `DDIF_FIELDINFO_GET X030L_WA must contain at least ` +
+        `${X030L_MINIMUM_UNICODE_LENGTH} bytes`,
+    );
+  }
+  const returnedName = fieldText(value, 0, 60, 30);
+  if (returnedName !== typeName) {
+    throw new Error(
+      `DDIF_FIELDINFO_GET X030L_WA belongs to ${returnedName}; ` +
+        `expected ${typeName}`,
+    );
+  }
+  const rowName = fieldText(value, 176, 60, 30);
+  if (rowName.length === 0 || rowName === typeName) {
+    throw new Error(`table type ${typeName} has no structured row type`);
+  }
+  return metadataName(rowName, "table type row name");
+}
+
 function x030lGeometry(
   value: Buffer,
   structureName: string,
