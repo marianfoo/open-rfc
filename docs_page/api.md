@@ -90,6 +90,12 @@ A function can declare an IMPORTING and an EXPORTING parameter with the same nam
 and type. As with the NW RFC SDK, this is one in/out parameter: pass the input
 and read the output under the same name.
 
+CHANGING parameters follow node-rfc. If you omit one, its initial value is sent
+and its result is returned, even when the parameter is optional. An optional one
+with a default declared in ABAP is left out instead, so that the default applies,
+and the result contains its initial value. `notRequested` leaves a CHANGING or
+IMPORTING parameter out only when you supply no value for it.
+
 Optional TABLES outputs are requested even when their inputs are omitted,
 which can require additional recursive metadata authorization. For TABLES
 parameters described by a table type (`EXID h`), supplied, mandatory, or
