@@ -53,6 +53,10 @@ import {
   snapshotClassicBcdMode,
 } from "../values/classic-bcd.js";
 import {
+  snapshotInvalidPackedMode,
+  type InvalidPackedMode,
+} from "../values/packed-decimal.js";
+import {
   createLiveRecursiveSerializerDecisionProvider,
   snapshotLiveRecursiveSerializerPolicy,
   type LiveRecursiveSerializerPolicy,
@@ -82,6 +86,11 @@ export type RfcObject = Readonly<Record<string, unknown>>;
 
 export interface RfcClientOptions {
   readonly bcd?: string | Function;
+  /**
+   * open-rfc extension: "raw" returns a packed field whose bytes are not a
+   * packed number as `hex:` text. The default, "error", fails the call.
+   */
+  readonly invalidPacked?: InvalidPackedMode;
   /** JavaScript representation for ABAP INT8; archived compatibility defaults to number. */
   readonly int8Mode?: ClassicInt8Mode;
   readonly stateless?: boolean;
@@ -356,6 +365,7 @@ function ownDataValue(
 
 const RFC_CLIENT_OPTION_NAMES = Object.freeze([
   "bcd",
+  "invalidPacked",
   "int8Mode",
   "stateless",
   "timeout",
@@ -400,6 +410,7 @@ export function snapshotRfcClientOptions(
   validateRfcClientOptionSurface(input);
   const snapshot: {
     bcd?: string | Function;
+    invalidPacked?: InvalidPackedMode;
     int8Mode?: ClassicInt8Mode;
     stateless?: boolean;
     timeout?: number;
@@ -417,6 +428,7 @@ export function snapshotRfcClientOptions(
     if (
       (
         name === "bcd" ||
+        name === "invalidPacked" ||
         name === "int8Mode" ||
         name === "diagnostics" ||
         name === "recursiveSerializerPolicy" ||
@@ -441,6 +453,11 @@ export function snapshotRfcClientOptions(
                   "clientOptions.callbacks",
                 )!,
               ))
+            : name === "invalidPacked"
+              ? snapshotInvalidPackedMode(
+                  captured.value,
+                  "clientOptions.invalidPacked",
+                )
             : name === "int8Mode"
               ? snapshotClassicInt8Mode(captured.value, "clientOptions.int8Mode")
               : captured.value,
@@ -1258,6 +1275,7 @@ export class Client {
               snapshotClassicBcdMode(this.#clientOptions?.bcd),
             )),
             returnImports: true,
+            invalidPacked: this.#clientOptions?.invalidPacked ?? "error",
           }),
           controller.signal,
         );

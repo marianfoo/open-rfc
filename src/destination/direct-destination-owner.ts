@@ -62,6 +62,9 @@ import type { RfcStructureDefinition } from "../metadata/rfc-structure-definitio
 import { snapshotClassicInt8Mode } from "../values/classic-int8.js";
 import { snapshotClassicBcdMode } from "../values/classic-bcd.js";
 import {
+  snapshotInvalidPackedMode,
+} from "../values/packed-decimal.js";
+import {
   type RfcMetadataGetFunctionResult,
   type RfcMetadataGetRecursiveFunctionResult,
   type RfcMetadataGetStructureResult,
@@ -1262,6 +1265,10 @@ function snapshotInvocation(
     "invocation.int8Mode",
   );
   const bcd = snapshotClassicBcdMode(invocation.bcd, "invocation.bcd");
+  const invalidPacked = snapshotInvalidPackedMode(
+    invocation.invalidPacked,
+    "invocation.invalidPacked",
+  );
   return Object.freeze({
     functionName,
     parameters,
@@ -1274,6 +1281,7 @@ function snapshotInvocation(
     int8Mode,
     bcd,
     ...(invocation.returnImports === true ? { returnImports: true } : {}),
+    invalidPacked,
   });
 }
 
@@ -2072,6 +2080,7 @@ export class DirectDestinationOwner {
         ...(canonicalInvocation.returnImports === true
           ? { returnImports: true }
           : {}),
+        invalidPacked: canonicalInvocation.invalidPacked,
         ...(canonicalInvocation.notRequested === undefined
           ? {}
           : { notRequested: canonicalInvocation.notRequested }),

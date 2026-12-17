@@ -55,6 +55,9 @@ import {
   decodePackedDecimal,
   encodePackedDecimal,
   type PackedDecimalInput,
+  rawInvalidPacked,
+  snapshotInvalidPackedMode,
+  type InvalidPackedMode,
 } from "../values/packed-decimal.js";
 import {
   assertNulFreeUnicodeScalarText,
@@ -135,6 +138,8 @@ export interface ClassicRfcInvocationOptions {
   readonly returnImports?: boolean;
   /** Captured caller input for `returnImports`. @internal */
   readonly importValues?: ClassicRfcInput;
+  /** Return packed fields with invalid digits or sign as `hex:` text. */
+  readonly invalidPacked?: InvalidPackedMode;
 }
 
 export interface CapturedClassicRfcInvocation {
@@ -1177,6 +1182,7 @@ export function captureClassicRfcInvocation(
   const int8Mode = snapshotClassicInt8Mode(options.int8Mode);
   const bcd = snapshotClassicBcdMode(options.bcd);
   const returnImports = options.returnImports === true;
+  const invalidPacked = snapshotInvalidPackedMode(options.invalidPacked);
   const invocationMetadata = snapshotInvocationMetadata(metadata);
   const parameterCount = invocationMetadata.parameters.length;
   const notRequested = snapshotParameterStateSet(
@@ -1250,6 +1256,7 @@ export function captureClassicRfcInvocation(
       int8Mode,
       bcd,
       ...(returnImports ? { importValues: inputSnapshot } : {}),
+      invalidPacked,
     }),
   });
 }
@@ -1564,6 +1571,7 @@ function decodeScalar(
   structures: RfcStructureRepository,
   int8Mode: ClassicInt8Mode,
   bcd: ClassicBcdMode,
+  invalidPacked: InvalidPackedMode,
 ): unknown {
   // Grouping either detached this value for a public call or transferred a
   // session-owned CPIC buffer into the internal result. Returning RAW bytes can
@@ -1623,7 +1631,9 @@ function decodeScalar(
       if (encoded.byteLength !== parameter.internalLength) {
         throw new Error(`${parameter.parameterName} has an invalid BCD width`);
       }
-      return projectClassicPackedOutput(
+      return (
+        invalidPacked === "raw" ? rawInvalidPacked(encoded) : undefined
+      ) ?? projectClassicPackedOutput(
         decodePackedDecimal(encoded, parameter.decimals, parameter.parameterName),
         bcd,
         parameter.parameterName,
@@ -1669,7 +1679,7 @@ function decodeScalar(
           encoded.byteLength,
         ),
         encoded,
-        { int8Mode, bcd },
+        { int8Mode, bcd, invalidPacked },
       );
     default:
       throw new Error(
@@ -1683,6 +1693,7 @@ function initialDecodedOutput(
   structures: RfcStructureRepository,
   int8Mode: ClassicInt8Mode,
   bcd: ClassicBcdMode,
+  invalidPacked: InvalidPackedMode,
 ): unknown {
   // RFCTYPE_TABLE (EXID h) is the modern table-container descriptor used for
   // parameters declared with TABLE OF rather than classic TABLES. The classic
@@ -1715,6 +1726,7 @@ function initialDecodedOutput(
     structures,
     int8Mode,
     bcd,
+    invalidPacked,
   );
 }
 
@@ -1735,6 +1747,7 @@ export function buildClassicRfcInvocationRequest(
   const maxApplicationDataLength = options.maxApplicationDataLength;
   const int8Mode = snapshotClassicInt8Mode(options.int8Mode);
   snapshotClassicBcdMode(options.bcd);
+  snapshotInvalidPackedMode(options.invalidPacked);
   const invocationMetadata = snapshotInvocationMetadata(metadata);
   validateRecursiveGraphIdentity(invocationMetadata, recursiveMetadata);
   const notRequested = snapshotParameterStateSet(
@@ -2048,6 +2061,7 @@ function decodeClassicRfcInvocationResultWithOwnership(
   const int8Mode = snapshotClassicInt8Mode(options.int8Mode);
   const bcd = snapshotClassicBcdMode(options.bcd);
   const importValues = options.importValues;
+  const invalidPacked = snapshotInvalidPackedMode(options.invalidPacked);
   const invocationMetadata = snapshotInvocationMetadata(metadata);
   validateRecursiveGraphIdentity(invocationMetadata, recursiveMetadata);
   const notRequested = snapshotParameterStateSet(
@@ -2161,6 +2175,7 @@ function decodeClassicRfcInvocationResultWithOwnership(
           invocationStructures,
           int8Mode,
           bcd,
+          invalidPacked,
         ),
       );
     }
@@ -2187,6 +2202,7 @@ function decodeClassicRfcInvocationResultWithOwnership(
       invocationStructures,
       int8Mode,
       bcd,
+      invalidPacked,
     ));
   }
   for (const table of grouped.tables) {
@@ -2275,11 +2291,18 @@ function decodeClassicRfcInvocationResultWithOwnership(
           decodeClassicStructure(
             responseStructureDefinition!,
             row,
-            { int8Mode, bcd },
+            { int8Mode, bcd, invalidPacked },
           )
         )
       : table.rows.map((row) =>
-          decodeScalar(parameter, row, invocationStructures, int8Mode, bcd)
+          decodeScalar(
+            parameter,
+            row,
+            invocationStructures,
+            int8Mode,
+            bcd,
+            invalidPacked,
+          )
         ));
   }
   for (const xrfc of grouped.xrfcParameters) {
