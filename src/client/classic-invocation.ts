@@ -83,6 +83,7 @@ import {
 } from "../values/decimal-float.js";
 import {
   projectClassicBcdOutput,
+  projectClassicPackedOutput,
   snapshotClassicBcdMode,
   type ClassicBcdMode,
 } from "../values/classic-bcd.js";
@@ -1622,7 +1623,7 @@ function decodeScalar(
       if (encoded.byteLength !== parameter.internalLength) {
         throw new Error(`${parameter.parameterName} has an invalid BCD width`);
       }
-      return projectClassicBcdOutput(
+      return projectClassicPackedOutput(
         decodePackedDecimal(encoded, parameter.decimals, parameter.parameterName),
         bcd,
         parameter.parameterName,

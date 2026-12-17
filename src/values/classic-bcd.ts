@@ -49,3 +49,31 @@ export function projectClassicBcdOutput(
     throw new ClassicBcdConversionError(path, cause);
   }
 }
+
+const nodeRfcConverters = new WeakSet<ClassicBcdConverter>();
+
+/**
+ * Select the node-rfc form of packed numbers for `mode`: a zero without
+ * decimals becomes an empty string. "number" needs no change, because the
+ * number of an empty string is 0 as well.
+ */
+export function nodeRfcBcdMode(mode: ClassicBcdMode): ClassicBcdMode {
+  if (mode === "number") return mode;
+  const converter: ClassicBcdConverter = mode === "string"
+    ? (value) => value
+    : (value) => Reflect.apply(mode, undefined, [value]);
+  nodeRfcConverters.add(converter);
+  return converter;
+}
+
+/** Project one packed number; DECF16 and DECF34 use projectClassicBcdOutput. */
+export function projectClassicPackedOutput(
+  value: string,
+  mode: ClassicBcdMode,
+  path = "BCD",
+): unknown {
+  const empty = value === "0" &&
+    typeof mode === "function" &&
+    nodeRfcConverters.has(mode);
+  return projectClassicBcdOutput(empty ? "" : value, mode, path);
+}

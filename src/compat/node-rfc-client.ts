@@ -49,6 +49,7 @@ import {
 } from "../values/classic-int8.js";
 import {
   ClassicBcdConversionError,
+  nodeRfcBcdMode,
   snapshotClassicBcdMode,
 } from "../values/classic-bcd.js";
 import {
@@ -1253,9 +1254,9 @@ export class Client {
             parameters: input,
             notRequested,
             int8Mode: this.#clientOptions?.int8Mode ?? "number",
-            bcd: markConvertedOutput(
+            bcd: nodeRfcBcdMode(markConvertedOutput(
               snapshotClassicBcdMode(this.#clientOptions?.bcd),
-            ),
+            )),
             returnImports: true,
           }),
           controller.signal,

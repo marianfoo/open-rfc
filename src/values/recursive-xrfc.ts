@@ -45,6 +45,7 @@ import {
 } from "./classic-temporal.js";
 import {
   projectClassicBcdOutput,
+  projectClassicPackedOutput,
   snapshotClassicBcdMode,
   type ClassicBcdMode,
 } from "./classic-bcd.js";
@@ -1673,7 +1674,7 @@ function decodedScalar(
       return padded;
     }
     case "P":
-      return projectClassicBcdOutput(
+      return projectClassicPackedOutput(
         decodePackedDecimal(
           encodePackedDecimal(text, field.ucLength, field.decimals, path),
           field.decimals,
