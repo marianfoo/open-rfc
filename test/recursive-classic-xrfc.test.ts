@@ -1151,6 +1151,17 @@ test("decodes MIME-wrapped recursive classic XSTRING cells", () => {
   );
 });
 
+test("decodes a multi-megabyte recursive classic XSTRING cell", () => {
+  const payload = Buffer.alloc(16_000_001, 0xa7);
+  const decoded = decodeRecursiveClassicXrfcParameter(
+    binarySiblingPlan(),
+    Buffer.from(
+      `<VALUE><LEFT>${payload.toString("base64")}</LEFT><RIGHT>AA==</RIGHT></VALUE>`,
+    ),
+  ) as { readonly LEFT: Buffer };
+  assert.equal(decoded.LEFT.equals(payload), true);
+});
+
 test("rejects unknown/accessor values and hostile or non-canonical XML", () => {
   const resolved = plan();
   assert.throws(
