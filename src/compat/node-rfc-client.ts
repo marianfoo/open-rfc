@@ -1250,6 +1250,7 @@ export class Client {
             notRequested,
             int8Mode: this.#clientOptions?.int8Mode ?? "number",
             bcd: snapshotClassicBcdMode(this.#clientOptions?.bcd),
+            returnImports: true,
           }),
           controller.signal,
         );

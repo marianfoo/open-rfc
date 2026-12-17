@@ -86,6 +86,10 @@ exact release support record explicitly supports your
 graph, omit the option. Such calls proceed without a policy only when function
 metadata explicitly excludes basXML and the value graph is supported.
 
+As with node-rfc, the result of a `Client` call also contains every IMPORTING
+parameter: the supplied value in its ABAP form, or the initial value if you
+omitted it. An omitted optional structure is returned as an empty object.
+
 A function can declare an IMPORTING and an EXPORTING parameter with the same name
 and type. As with the NW RFC SDK, this is one in/out parameter: pass the input
 and read the output under the same name.
