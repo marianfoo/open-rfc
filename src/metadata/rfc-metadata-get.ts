@@ -1,3 +1,4 @@
+import { mergeInOutParameter } from "./in-out-parameter.js";
 import type { RfcFunctionInterface } from "./rfc-function-interface.js";
 import type {
   RfcStructureDefinition,
@@ -790,14 +791,15 @@ export function normalizeRfcMetadataGetFunctionResult(
     }
     const parameterName = metadataName(text(row, "PARAMETER", path, 30),
       `${path}.PARAMETER`);
-    if (names.has(parameterName)) {
-      throw new Error(`RFC_METADATA_GET returned duplicate parameter ${parameterName}`);
-    }
     const position = integer(row, "POSITION", path);
     // RFC_METADATA_GET legitimately emits zero and duplicate positions. The
     // response row order remains authoritative for ties.
+    const repeated = names.has(parameterName);
     names.add(parameterName);
     if (parameterClass === "X") {
+      if (repeated) {
+        throw new Error(`RFC_METADATA_GET returned duplicate parameter ${parameterName}`);
+      }
       exceptions.push(parameterName);
       continue;
     }
@@ -820,6 +822,24 @@ export function normalizeRfcMetadataGetFunctionResult(
       parameterText: text(row, "PARAMTEXT", path, 79),
       optional: flag(text(row, "OPTIONAL", path, 1), `${path}.OPTIONAL`),
     });
+    if (repeated) {
+      const index = parameters.findIndex((parameter) =>
+        parameter.parameterName === parameterName);
+      const merged = index < 0
+        ? undefined
+        : mergeInOutParameter<RfcFunintParameter>(parameters[index]!, normalized, [
+            "exid",
+            "tableName",
+            "fieldName",
+            "internalLength",
+            "decimals",
+          ]);
+      if (merged === undefined) {
+        throw new Error(`RFC_METADATA_GET returned duplicate parameter ${parameterName}`);
+      }
+      parameters[index] = merged;
+      continue;
+    }
     parameters.push(normalized);
   }
   const descriptor = Object.freeze({
