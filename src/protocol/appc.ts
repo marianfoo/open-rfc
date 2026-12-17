@@ -22,11 +22,12 @@ export const MAX_APPC_ASYNC_SENDS_BEFORE_SYNC = 21;
 /** Backwards-compatible name for the evidenced 28,000-byte application slice. */
 export const MAX_APPC_DATA_FRAGMENT_LENGTH =
   MAX_APPC_APPLICATION_DATA_FRAGMENT_LENGTH;
-/** Protocol-wide signed INT4 ceiling; the configured default is much smaller. */
+/** Protocol-wide signed INT4 ceiling; the configured default is smaller. */
 export const MAX_APPC_OUTGOING_MESSAGE_LENGTH = 0x7fff_ffff;
-/** Two periodic barriers / 50 data chunks fit the bounded beta envelope. */
-export const DEFAULT_MAX_APPC_OUTGOING_MESSAGE_LENGTH = 1_400_000;
 export const DEFAULT_MAX_APPC_MESSAGE_LENGTH = 256 * 1024 * 1024;
+/** Local memory bound, not a partner limit: requests may be as large as replies. */
+export const DEFAULT_MAX_APPC_OUTGOING_MESSAGE_LENGTH =
+  DEFAULT_MAX_APPC_MESSAGE_LENGTH;
 export const DEFAULT_MAX_APPC_MESSAGE_FRAGMENTS = 65_536;
 /** SAP Note 63347: the peer ended the CPI-C conversation normally. */
 const APPC_RETURN_CODE_DEALLOCATED_NORMAL = 18;

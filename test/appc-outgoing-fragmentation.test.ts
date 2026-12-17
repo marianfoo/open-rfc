@@ -414,6 +414,13 @@ test("planner fails closed on invalid limits, modes, SAP parameters, and indices
     }),
   );
   assert.throws(
+    () => planOutgoingAppcDataFragments({
+      ...input,
+      applicationData: Buffer.alloc(DEFAULT_MAX_APPC_MESSAGE_LENGTH + 1),
+    }),
+    /application data length 268435457 exceeds configured limit 268435456/,
+  );
+  assert.throws(
     () => planOutgoingAppcDataFragments(input, { maxApplicationDataLength: 1 }),
     /application data length 2 exceeds configured limit 1/,
   );
