@@ -111,6 +111,12 @@ test("invalidPacked returns invalid packed fields as text in exports, structures
   }
 });
 
+test("raw packed decoding still rejects impossible packed lengths", () => {
+  assert.throws(() => rawInvalidPacked(Buffer.alloc(17, 0xff)), /packed length/u);
+  assert.throws(() => rawInvalidPacked(Buffer.alloc(0)), /packed length/u);
+  assert.throws(() => rawInvalidPacked(Buffer.of(0xff), 2), /decimals/u);
+});
+
 test("Client accepts invalidPacked only as error or raw", () => {
   assert.equal(snapshotRfcClientOptions({ invalidPacked: "raw" })?.invalidPacked, "raw");
   assert.equal(snapshotRfcClientOptions({})?.invalidPacked, undefined);

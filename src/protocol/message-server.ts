@@ -425,15 +425,21 @@ export function decodeMessageServerRfcGroupResponse(
         "message-server returned an invalid RFC-group hostname length",
       );
     }
-    const host = reader.readBytes(hostLength, "host").toString("ascii");
+    // Keep the high bit until validation; ASCII decoding would silently strip it.
+    const host = reader.readBytes(hostLength, "host").toString("latin1");
     if (!/^[\x21-\x7e]{1,255}$/u.test(host)) {
       throw new MessageServerProtocolError(
         "MS_PROTOCOL_ERROR",
         "message-server returned a non-ASCII or empty RFC-group hostname",
       );
     }
-    // The last byte has no meaning: message servers send 0x00 or 0x20.
-    reader.readUInt8("trailer");
+    const trailer = reader.readUInt8("trailer");
+    if (trailer !== 0 && trailer !== 0x20) {
+      throw new MessageServerProtocolError(
+        "MS_PROTOCOL_ERROR",
+        "message-server RFC-group response trailer is invalid",
+      );
+    }
     reader.finish();
 
     const systemNumber = (dispatcherPort % PORT_BLOCK_STRIDE)

@@ -107,17 +107,18 @@ export function decodeRfcFunctionInterfaceResult(
   for (const parameter of rows) {
     if (parameter.parameterClass === "X") continue;
     const position = positions.get(parameter.parameterName);
-    const merged = position === undefined
-      ? undefined
-      : mergeInOutParameter(parameters[position]!, parameter, [
-          "exid",
-          "tableName",
-          "fieldName",
-          "internalLength",
-          "decimals",
-        ]);
-    if (merged !== undefined) {
-      parameters[position!] = merged;
+    if (position !== undefined) {
+      const merged = mergeInOutParameter(parameters[position]!, parameter, [
+        "exid",
+        "tableName",
+        "fieldName",
+        "internalLength",
+        "decimals",
+      ]);
+      if (merged === undefined) {
+        throw new Error(`RFC_GET_FUNCTION_INTERFACE returned duplicate parameter ${parameter.parameterName}`);
+      }
+      parameters[position] = merged;
       continue;
     }
     positions.set(parameter.parameterName, parameters.length);

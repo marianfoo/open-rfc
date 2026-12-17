@@ -574,7 +574,7 @@ function readValue(
       );
     case "P":
       return (
-        invalidPacked === "raw" ? rawInvalidPacked(value) : undefined
+        invalidPacked === "raw" ? rawInvalidPacked(value, field.decimals) : undefined
       ) ?? projectClassicPackedOutput(
         decodePackedDecimal(value, field.decimals, fieldPath),
         bcd,

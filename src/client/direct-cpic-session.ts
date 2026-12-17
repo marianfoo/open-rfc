@@ -6,6 +6,7 @@ import {
   APPC_FINAL_SAP_PARAMETER_LENGTH,
   AppcNormalDeallocationWithoutDataError,
   AppcPeerReturnCodeError,
+  AppcRequestLimitError,
   AppcClientSetupStateMachine,
   AppcConversationDecoder,
   AppcFunction,
@@ -725,7 +726,6 @@ export class DirectCpicSession {
   #closed = false;
   #authenticated = false;
   #cpicSessionId: Buffer | undefined;
-  /** Character encoding of names, CHAR data, and error text on this session. */
   /** The partner's text encoding, fixed by the gateway handshake. */
   private readonly textCodec: RfcTextCodec;
   readonly #metadata = new Map<string, RfcFunctionInterface>();
@@ -1716,7 +1716,7 @@ export class DirectCpicSession {
         DEFAULT_MAX_APPC_OUTGOING_MESSAGE_LENGTH +
           APPC_FINAL_SAP_PARAMETER_LENGTH
     ) {
-      throw new RangeError(
+      throw new AppcRequestLimitError(
         "RFC request exceeds the direct CPIC request envelope",
       );
     }
@@ -1779,9 +1779,8 @@ export class DirectCpicSession {
         establishedSession: this.#authenticated,
         reasonCode: "RFC_APPC_REQUEST_ENCODING_FAILED",
         key: "RFC_SERIALIZATION_FAILURE",
-        // The public error carries only this message, so keep the planner's
-        // reason (for example a disabled CPIC streaming policy) visible.
-        message: cause instanceof Error && cause.message !== ""
+        // Only known request limits may add detail to the public error.
+        message: cause instanceof AppcRequestLimitError
           ? `RFC request could not be encoded for APPC: ${cause.message}`
           : "RFC request could not be encoded for APPC",
         cause,

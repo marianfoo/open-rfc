@@ -1817,7 +1817,7 @@ export class DirectDestinationOwner {
   readonly #admittedSessions = new WeakSet<DirectCpicSession>();
   readonly #applicationPool: ConnectionPoolRuntime<BoundDirectSession>;
   readonly #repositoryPool: ConnectionPoolRuntime<BoundDirectSession>;
-  readonly #maxRepositoryConnections: number;
+  readonly #structureConcurrency: number;
   readonly #repository: MetadataRepositoryRuntime<DestinationMetadataDescriptor>;
   readonly #destination: RfcDestinationRuntime<DirectCpicSession, DirectCpicSession>;
   readonly #maxOptimizedGenerationTokens: number;
@@ -1917,7 +1917,10 @@ export class DirectDestinationOwner {
       // TransactionRuntime performs its explicit same-lease reset exactly once.
       resetOnRelease: false,
     });
-    this.#maxRepositoryConnections = repositoryPoolOptions.maxConnections;
+    this.#structureConcurrency = Math.min(
+      repositoryPoolOptions.maxConnections,
+      metadataOptions.maxInFlightLoads ?? DEFAULT_METADATA.maxInFlightLoads,
+    );
     this.#repositoryPool = new ConnectionPoolRuntime<BoundDirectSession>({
       factory: {
         create: (context) => this.#openBoundFromGeneration(
@@ -2182,23 +2185,23 @@ export class DirectDestinationOwner {
           }
           structureNames.add(parameter.tableName);
         }
-        // One worker per repository connection. More lookups could not run any
-        // sooner, and a function with many structure types would fill the
-        // repository pool's waiter queue and fail.
+        // Bound fan-out by both the pool and the repository's load budget.
         const pending = structureNames.values();
         const lookUp = async (): Promise<void> => {
           for (const name of pending) {
-            structures.set(
-              name,
-              await this.#destination.getStructureDefinition(
-                name,
-                callerSignal.signal,
-              ),
-            );
+            try {
+              structures.set(name, await this.#destination.getStructureDefinition(
+                name, callerSignal.signal,
+              ));
+            } catch (error) {
+              // Stop sibling workers from starting more lookups on failure.
+              structureNames.clear();
+              throw error;
+            }
           }
         };
         await Promise.all(
-          Array.from({ length: this.#maxRepositoryConnections }, lookUp),
+          Array.from({ length: Math.min(this.#structureConcurrency, structureNames.size) }, lookUp),
         );
       } catch (cause) {
         throw cause instanceof DirectDestinationMetadataPreflightError

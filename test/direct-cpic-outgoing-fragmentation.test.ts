@@ -439,6 +439,18 @@ test("disabled default rejects a streamed request before I/O and remains reusabl
   });
   assert.equal(inspectCpicRequestAppcFraming(streamed).applicationDataLength, 28_001);
 
+  // Only a known planner rejection may supply detail in a public error.
+  const invalid = new Proxy(streamed, {
+    getPrototypeOf() {
+      throw new Error("untrusted request detail");
+    },
+  });
+  await assert.rejects(session.exchange(invalid), (error: unknown) => {
+    const failure = (error as { failure?: { message?: unknown } }).failure;
+    assert.equal(failure?.message, "RFC request could not be encoded for APPC");
+    return true;
+  });
+
   await assert.rejects(session.exchange(streamed), (error: unknown) => {
     const failure = (error as {
       readonly failure?: {

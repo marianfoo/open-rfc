@@ -929,7 +929,7 @@ export function normalizeRfcMetadataGetFunctionResult(
   const parameterRows = rows(output, "PARAMETERS");
   const parameters: RfcFunintParameter[] = [];
   const exceptions: string[] = [];
-  const names = new Set<string>();
+  const positions = new Map<string, number>();
   for (let index = 0; index < parameterRows.length; index += 1) {
     const row = parameterRows[index]!;
     const path = `RFC_METADATA_GET output PARAMETERS[${index}]`;
@@ -943,12 +943,12 @@ export function normalizeRfcMetadataGetFunctionResult(
     const position = integer(row, "POSITION", path);
     // RFC_METADATA_GET legitimately emits zero and duplicate positions. The
     // response row order remains authoritative for ties.
-    const repeated = names.has(parameterName);
-    names.add(parameterName);
+    const previous = positions.get(parameterName);
     if (parameterClass === "X") {
-      if (repeated) {
+      if (previous !== undefined) {
         throw new Error(`RFC_METADATA_GET returned duplicate parameter ${parameterName}`);
       }
+      positions.set(parameterName, -1);
       exceptions.push(parameterName);
       continue;
     }
@@ -972,12 +972,10 @@ export function normalizeRfcMetadataGetFunctionResult(
       parameterText: text(row, "PARAMTEXT", path, 79),
       optional: flag(text(row, "OPTIONAL", path, 1), `${path}.OPTIONAL`),
     });
-    if (repeated) {
-      const index = parameters.findIndex((parameter) =>
-        parameter.parameterName === parameterName);
-      const merged = index < 0
+    if (previous !== undefined) {
+      const merged = previous < 0
         ? undefined
-        : mergeInOutParameter<RfcFunintParameter>(parameters[index]!, normalized, [
+        : mergeInOutParameter<RfcFunintParameter>(parameters[previous]!, normalized, [
             "exid",
             "tableName",
             "fieldName",
@@ -987,9 +985,10 @@ export function normalizeRfcMetadataGetFunctionResult(
       if (merged === undefined) {
         throw new Error(`RFC_METADATA_GET returned duplicate parameter ${parameterName}`);
       }
-      parameters[index] = merged;
+      parameters[previous] = merged;
       continue;
     }
+    positions.set(parameterName, parameters.length);
     parameters.push(normalized);
   }
   const descriptor = Object.freeze({

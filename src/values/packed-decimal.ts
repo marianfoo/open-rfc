@@ -175,11 +175,13 @@ export function snapshotInvalidPackedMode(
  * Return the bytes as `hex:` text if they are not a packed number, which
  * decodePackedDecimal would reject.
  */
-export function rawInvalidPacked(value: Uint8Array): string | undefined {
+export function rawInvalidPacked(value: Uint8Array, decimals = 0): string | undefined {
+  const length = intrinsicUint8ArrayByteLength(value);
+  geometry(length, decimals, "packed decimal");
   const hex = snapshotUint8Array(
     value,
     "packed decimal",
-    intrinsicUint8ArrayByteLength(value),
+    length,
   ).toString("hex").toUpperCase();
   return /^(?:\d+[A-F]|0+)$/u.test(hex) ? undefined : `hex:${hex}`;
 }

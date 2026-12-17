@@ -275,6 +275,9 @@ export type AppcReceiveDisposition =
   | "accepted"
   | "normal-deallocation";
 
+/** Local request limits with diagnostics safe to expose before transmission. */
+export class AppcRequestLimitError extends RangeError {}
+
 /** A non-success CPI-C/APPC status returned by the peer. */
 export class AppcPeerReturnCodeError extends Error {
   readonly appcReturnCode: number;
@@ -1112,7 +1115,7 @@ export function planOutgoingAppcDataFragments(
     throw new RangeError("outgoing APPC message length is unsafe");
   }
   if (messageApplicationDataLength > maxApplicationDataLength) {
-    throw new RangeError(
+    throw new AppcRequestLimitError(
       `CPIC application data length ${messageApplicationDataLength} exceeds configured ` +
       `limit ${maxApplicationDataLength}`,
     );
@@ -1159,7 +1162,7 @@ export function planOutgoingAppcDataFragments(
     messageApplicationDataLength <=
       MAX_APPC_APPLICATION_DATA_FRAGMENT_LENGTH;
   if (!useSingleRecord && cpicStreaming !== "enabled") {
-    throw new Error(
+    throw new AppcRequestLimitError(
       "CPIC streaming is disabled; enable this destination before sending more than 28000 application bytes",
     );
   }
@@ -1173,7 +1176,7 @@ export function planOutgoingAppcDataFragments(
     ? 1
     : dataFragmentCount + 1;
   if (fragmentCount > maxFragments) {
-    throw new RangeError(
+    throw new AppcRequestLimitError(
       `APPC fragment count ${fragmentCount} exceeds configured limit ${maxFragments}`,
     );
   }

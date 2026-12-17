@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { projectClassicPackedOutput } from "../src/values/classic-bcd.js";
 
 import {
   Client,
@@ -62,7 +63,11 @@ test("Client trims its texts and keeps converter results", async (t) => {
       };
     },
     async invoke(_lease: unknown, invocation: { readonly bcd: (value: string) => unknown }) {
-      return { ECHO: "a \n", ROWS: [{ P1: invocation.bcd("1"), P2: invocation.bcd("2") }] };
+      return {
+        ECHO: "a \n",
+        ZERO: projectClassicPackedOutput("0", invocation.bcd),
+        ROWS: [{ P1: invocation.bcd("1"), P2: invocation.bcd("2") }],
+      };
     },
     async releaseApplication() {},
     async retire() {},
@@ -81,9 +86,10 @@ test("Client trims its texts and keeps converter results", async (t) => {
   );
   await client.open();
   const result = await client.call("Z_TEXT", {}) as {
-    ECHO: string; ROWS: { P1: unknown; P2: unknown }[];
+    ECHO: string; ZERO: unknown; ROWS: { P1: unknown; P2: unknown }[];
   };
   assert.equal(result.ECHO, "a");
+  assert.equal(result.ZERO, " ");
   assert.equal(result.ROWS[0]!.P1, converted);
   assert.equal(result.ROWS[0]!.P2, "2 ");
   await client.close();

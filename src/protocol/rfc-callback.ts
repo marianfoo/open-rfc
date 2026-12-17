@@ -358,6 +358,8 @@ export function decodeCpicRfcCallbackRequest(
 
     let functionName: string | undefined;
     let kernelRelease = "";
+    let releaseBeforeName = false;
+    const sessionControls = new Set<number>();
     const requestedOutputs: string[] = [];
     const imports: RfcCallbackNamedValue[] = [];
     const tables: RfcCallbackTable[] = [];
@@ -371,9 +373,15 @@ export function decodeCpicRfcCallbackRequest(
         case CpicTag.Kernel: {
           // Release 758 sends its release twice, before and after the name.
           const release = decodeCallbackName(field.value, "callback kernel release", 16, text);
-          if (kernelRelease.length !== 0 && release !== kernelRelease) {
-            throw new Error("callback CUT request changes its kernel release");
+          if (kernelRelease.length !== 0) {
+            if (release !== kernelRelease) {
+              throw new Error("callback CUT request changes its kernel release");
+            }
+            if (!releaseBeforeName || functionName === undefined) {
+              throw new Error("callback CUT request repeats its kernel release");
+            }
           }
+          releaseBeforeName = functionName === undefined;
           kernelRelease = release;
           break;
         }
@@ -395,6 +403,10 @@ export function decodeCpicRfcCallbackRequest(
         case CpicTag.Session:
         case CALLBACK_UNRESOLVED_0133:
         case CpicTag.Unresolved0420:
+          if (sessionControls.has(field.tag)) {
+            throw new Error("callback CUT request repeats a session control");
+          }
+          sessionControls.add(field.tag);
           if (!isCallbackSessionControl(field)) {
             throw new Error(
               `callback session control 0x${field.tag.toString(16).padStart(4, "0")} is malformed`,

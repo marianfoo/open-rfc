@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   CpicTag,
+  type CpicField,
   decodeCpicFunctionResultFields,
   encodeCpicCutFunctionRequest,
   encodeCpicFieldChain,
@@ -202,13 +203,14 @@ test("frames compact and streamed callback replies for the APPC sender", () => {
 
 test("accepts the repeated release and session controls of release 758", () => {
   const text = (value: string): Buffer => Buffer.from(value, "utf16le");
-  const request = (second: string, marker = Buffer.alloc(0)): Buffer =>
+  const request = (second: string, marker = Buffer.alloc(0), extra: CpicField[] = []): Buffer =>
     Buffer.concat([
       Buffer.from("05020000", "hex"),
       encodeCpicFieldChain(CpicTag.ContextEnd, [
         { tag: CpicTag.Kernel, value: text("758") },
         { tag: CpicTag.Function, value: text("STFC_CONNECTION") },
         { tag: CpicTag.Kernel, value: text(second) },
+        ...extra,
         { tag: CpicTag.Program, value: text("SAPLSRFC".padEnd(40)) },
         { tag: CpicTag.LogonMarker, value: marker },
         { tag: CpicTag.Session, value: Buffer.alloc(16) },
@@ -221,6 +223,15 @@ test("accepts the repeated release and session controls of release 758", () => {
     ]);
   const decoded = decodeCpicRfcCallbackRequest(request("758"));
   assert.equal(decoded.kernelRelease, "758");
+  for (const repeated of [
+    { tag: CpicTag.Kernel, value: text("758") },
+    { tag: CpicTag.Session, value: Buffer.alloc(16) },
+    { tag: CpicTag.LogonMarker, value: Buffer.alloc(0) },
+  ]) {
+    assert.throws(() => decodeCpicRfcCallbackRequest(
+      request("758", Buffer.alloc(0), [repeated]),
+    ), /repeats/u);
+  }
   assert.equal(decoded.functionName, "STFC_CONNECTION");
   assert.deepEqual(decoded.requestedOutputs, ["ECHOTEXT"]);
   assert.throws(

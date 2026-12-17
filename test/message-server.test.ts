@@ -228,8 +228,8 @@ test("sends property 10 for every group name, as the NW RFC SDK does", () => {
   );
 });
 
-test("accepts any value in the last byte of a group reply", () => {
-  for (const trailer of [0x00, 0x20, 0xff]) {
+test("accepts only the two observed trailer bytes of a group reply", () => {
+  for (const trailer of [0x00, 0x20]) {
     assert.equal(
       decodeMessageServerRfcGroupResponse(
         mutated(GROUP_RESPONSE, GROUP_RESPONSE.byteLength - 1, trailer),
@@ -237,5 +237,12 @@ test("accepts any value in the last byte of a group reply", () => {
       ).applicationServerHost,
       "app.example.test",
     );
+  }
+  for (const invalid of [
+    mutated(GROUP_RESPONSE, GROUP_RESPONSE.byteLength - 1, 0xff),
+    mutated(GROUP_RESPONSE, 114 + 92, 0xe1),
+  ]) {
+    assert.throws(() => decodeMessageServerRfcGroupResponse(invalid, GROUP),
+      (error: unknown) => isProtocolError(error, "MS_PROTOCOL_ERROR"));
   }
 });

@@ -215,6 +215,10 @@ test("any other repeated parameter is still refused", () => {
   ];
   for (const rows of refused) {
     assert.throws(
+      () => decodeRfcFunctionInterfaceResult(NAME, interfaceFields(rows)),
+      /duplicate parameter A/u,
+    );
+    assert.throws(
       () => normalizeRfcMetadataGetFunction(NAME, metadataGet(rows)),
       /duplicate parameter A/u,
     );

@@ -370,6 +370,58 @@ test("calls a function on a non-Unicode partner", async (t) => {
   await session.close();
 });
 
+test("one-byte table aliases and returned import structures retain their partner width", async (t) => {
+  const header = (name: string, isAlias: boolean) => {
+    const data = Buffer.alloc(143);
+    bytes(name, 30).copy(data);
+    data.writeUInt16BE(isAlias ? 0 : 1, 89);
+    data.writeUInt32BE(5, 91);
+    bytes(isAlias ? "L" : "J").copy(data, 99);
+    if (isAlias) bytes("ZROW", 30).copy(data, 101);
+    data[142] = 1;
+    return data;
+  };
+  const row = Buffer.alloc(537, 0x20);
+  bytes("ZROW", 30).copy(row);
+  bytes("TEXT", 30).copy(row, 30);
+  bytes("0001").copy(row, 61);
+  bytes("000000").copy(row, 65);
+  bytes("000005").copy(row, 167);
+  bytes("000000").copy(row, 179);
+  bytes("C").copy(row, 189);
+  const peer = await ScriptedRfcPeer.start([partner([
+    { kind: "fields", fields: reply([
+      ...parameter("DDOBJTYPE", "TTYP"),
+      ...parameter("X030L_WA", header("ZROWS", true)),
+      ...table("DFIES_TAB", 537, []),
+    ]) },
+    { kind: "fields", fields: reply([
+      ...parameter("DDOBJTYPE", "INTTAB"),
+      ...parameter("X030L_WA", header("ZROW", false)),
+      ...table("DFIES_TAB", 537, [row]),
+    ]) },
+    { kind: "fields", fields: reply(table("ROWS", 5, [bytes("Größe")])) },
+  ])]);
+  t.after(() => peer.close());
+  const session = await connect(peer);
+  t.after(() => session.close());
+  const alias = await session.getStructureDefinition("ZROWS");
+  assert.equal(alias.characterBytes, 1);
+  const base = ROW_METADATA.parameters[0]!;
+  const result = await session.invokeClassicWithMetadata({
+    ...ROW_METADATA,
+    parameters: [
+      { ...base, exid: "h", tableName: "ZROWS" },
+      { ...base, parameterClass: "I", parameterName: "INPUT", internalLength: 5 },
+    ],
+  }, { INPUT: { TEXT: "Ä" }, ROWS: [] }, new Map([
+    ["ZROWS", alias],
+    ["ZROW", await session.getStructureDefinition("ZROW")],
+  ]), undefined, { returnImports: true });
+  assert.deepEqual(result, { INPUT: { TEXT: "Ä" }, ROWS: [{ TEXT: "Größe" }] });
+  assert.equal(peer.regularRequestCount(0), 3);
+});
+
 test("asks for further reply fragments only when the partner holds them", async (t) => {
   const rows = Array.from({ length: 40 }, (_, index) => zrow(`ä${index}`, index));
   const data = rawReply(table("ROWS", 12, rows));

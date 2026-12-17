@@ -308,12 +308,13 @@ function snapshotParameter(
   if (typeof value !== "object" || value === null) {
     throw new TypeError(`metadata parameter ${index} must be an object`);
   }
+  const { parameterClass, exid } = value;
   return Object.freeze({
-    parameterClass: value.parameterClass,
+    parameterClass,
     parameterName: value.parameterName,
     tableName: value.tableName,
     fieldName: value.fieldName,
-    exid: isTableTypedTablesParameter(value) ? "u" : value.exid,
+    exid: isTableTypedTablesParameter({ parameterClass, exid }) ? "u" : exid,
     position: value.position,
     offset: value.offset,
     internalLength: value.internalLength,
@@ -588,7 +589,7 @@ export function classicInvocationRecursiveMetadataParameters(
     "deactivated",
   );
   const deactivated = unionParameterStateSets(
-    notRequested,
+    effectiveNotRequested(invocationMetadata, input, notRequested),
     explicitlyDeactivated,
   );
   const normalizedInput = new Map<string, unknown>();
@@ -1170,6 +1171,24 @@ function snapshotParameterStateSet(
   return result;
 }
 
+// Keep metadata preflight and wire encoding in agreement. notRequested cannot
+// silently discard a supplied input. Explicit deactivation is a separate policy.
+function effectiveNotRequested(
+  metadata: ClassicInvocationMetadata,
+  input: ClassicRfcInput,
+  requested: ReadonlySet<string>,
+): ReadonlySet<string> {
+  if (requested.size === 0) return requested;
+  const result = new Set(requested);
+  for (const { parameterClass, parameterName } of metadata.parameters) {
+    if ((parameterClass === "I" || parameterClass === "C") &&
+        Object.hasOwn(input, parameterName)) {
+      result.delete(parameterName);
+    }
+  }
+  return result;
+}
+
 function unionParameterStateSets(
   first: ReadonlySet<string>,
   second: ReadonlySet<string>,
@@ -1238,14 +1257,6 @@ export function captureClassicRfcInvocation(
       throw new Error(`export parameter ${name} cannot be supplied as input`);
     }
   }
-  // As in node-rfc, a supplied IMPORTING or CHANGING value keeps the parameter
-  // active. Suppressing it would silently drop the caller's input.
-  const effectiveNotRequested = new Set(notRequested);
-  for (const name of inputNames) {
-    if (parameters.get(name)?.parameterClass !== "T") {
-      effectiveNotRequested.delete(name);
-    }
-  }
   const capturedInput = Object.create(null) as Record<string, unknown>;
   for (const name of inputNames) {
     Object.defineProperty(capturedInput, name, {
@@ -1263,7 +1274,7 @@ export function captureClassicRfcInvocation(
   return Object.freeze({
     input: inputSnapshot,
     options: Object.freeze({
-      notRequested: effectiveNotRequested,
+      notRequested: effectiveNotRequested(invocationMetadata, capturedInput, notRequested),
       activated,
       deactivated,
       ...(maxApplicationDataLength === undefined
@@ -1296,7 +1307,7 @@ export function classifyClassicInvocationMetadataNeeds(
   }
   const activated = options.activated ?? new Set<string>();
   const deactivated = unionParameterStateSets(
-    options.notRequested ?? new Set<string>(),
+    effectiveNotRequested(invocationMetadata, inputValue, options.notRequested ?? new Set<string>()),
     options.deactivated ?? new Set<string>(),
   );
   const containerParameters = new Set<string>();
@@ -1653,7 +1664,7 @@ function decodeScalar(
         throw new Error(`${parameter.parameterName} has an invalid BCD width`);
       }
       return (
-        invalidPacked === "raw" ? rawInvalidPacked(encoded) : undefined
+        invalidPacked === "raw" ? rawInvalidPacked(encoded, parameter.decimals) : undefined
       ) ?? projectClassicPackedOutput(
         decodePackedDecimal(encoded, parameter.decimals, parameter.parameterName),
         bcd,
@@ -1755,7 +1766,7 @@ function initialDecodedOutput(
   );
 }
 
-/** Build a classic RFC call from its normalized metadata descriptor. */
+/** Encode the final parameter state, after capture has applied caller input precedence. */
 export function buildClassicRfcInvocationRequest(
   metadata: RfcFunctionInterface,
   input: ClassicRfcInput,
