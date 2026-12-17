@@ -16,6 +16,8 @@ import {
   decodeAppcAsyncDataInfo,
   decodeAppcSynchronousSendAcknowledgement,
   encodeAppcControlRecord,
+  isAppcFragmentHeldByPartner,
+  encodeAppcReceiveRequest,
   encodeAppcInitializeParameters,
   encodeOutgoingAppcDataFragment,
   encodeAppcPartnerLogicalUnitParameters,
@@ -24,6 +26,10 @@ import {
   type AppcOutgoingDataFragment,
   type AppcMessage,
 } from "../protocol/appc.js";
+import {
+  rfcTextCodecForCodePage,
+  type RfcTextCodec,
+} from "../protocol/text-codec.js";
 import {
   GatewayAcceptInfo,
   decodeGatewayNormalClient,
@@ -89,8 +95,8 @@ import {
   type RfcStructureDefinition,
 } from "../metadata/rfc-structure-definition.js";
 import {
-  RFC_METADATA_GET_BOOTSTRAP,
-  RFC_METADATA_GET_TIMESTAMP_BOOTSTRAP,
+  rfcMetadataGetBootstrap,
+  rfcMetadataGetTimestampBootstrap,
   createRfcMetadataGetFunctionInvocation,
   createRfcMetadataGetStructureInvocation,
   createRfcMetadataGetTimestampInvocation,
@@ -719,6 +725,9 @@ export class DirectCpicSession {
   #closed = false;
   #authenticated = false;
   #cpicSessionId: Buffer | undefined;
+  /** Character encoding of names, CHAR data, and error text on this session. */
+  /** The partner's text encoding, fixed by the gateway handshake. */
+  private readonly textCodec: RfcTextCodec;
   readonly #metadata = new Map<string, RfcFunctionInterface>();
   readonly #structures = new Map<string, RfcStructureDefinition>();
   readonly info: DirectCpicSessionInfo;
@@ -726,6 +735,7 @@ export class DirectCpicSession {
   private constructor(
     transport: NiSocketTransport,
     gateway: GatewayNormalClientRecord,
+    text: RfcTextCodec,
     localAddress: string,
     operationTimeoutMs: number,
     conversationId: Buffer,
@@ -739,6 +749,7 @@ export class DirectCpicSession {
     callbacks: ReadonlyMap<string, RfcCallbackHandler> | undefined,
   ) {
     this.#transport = transport;
+    this.textCodec = text;
     this.#localAddress = localAddress;
     this.#operationTimeoutMs = operationTimeoutMs;
     this.#conversationId = Buffer.from(conversationId);
@@ -849,12 +860,16 @@ export class DirectCpicSession {
       if ((gateway.acceptInfo & GatewayAcceptInfo.ExtendedInitOptions) === 0) {
         throw new Error("gateway did not accept extended initialization options");
       }
-      if (
-        (gateway.acceptInfo & GatewayAcceptInfo.CodePage) === 0 ||
-        gateway.codePage !== "4103"
-      ) {
+      const text = (gateway.acceptInfo & GatewayAcceptInfo.CodePage) === 0
+        ? undefined
+        : rfcTextCodecForCodePage(gateway.codePage);
+      if (text === undefined) {
         throw new Error(
-          "direct classic RFC supports only little-endian Unicode partner code page 4103 (M12)",
+          (gateway.acceptInfo & GatewayAcceptInfo.CodePage) === 0
+            ? "gateway did not negotiate a partner code page"
+            : `partner code page ${gateway.codePage} is not supported; direct ` +
+              "classic RFC supports Unicode code page 4103 and single-byte " +
+              "non-Unicode code pages",
         );
       }
 
@@ -954,6 +969,7 @@ export class DirectCpicSession {
       return new DirectCpicSession(
         transport,
         gateway,
+        text,
         localAddress,
         operationTimeoutMs,
         conversationId,
@@ -1046,7 +1062,7 @@ export class DirectCpicSession {
       );
       let decoded: ReturnType<typeof decodeCpicInitialLogonResponse>;
       try {
-        decoded = decodeCpicInitialLogonResponse(response);
+        decoded = decodeCpicInitialLogonResponse(response, this.textCodec);
       } catch (cause) {
         const failure = createRfcFailure({
           category: RfcFailureCategory.MalformedProtocol,
@@ -1107,6 +1123,7 @@ export class DirectCpicSession {
       encodeCpicFunctionRequest({
         functionName: "RFC_PING",
         sessionId: this.#cpicSessionId,
+        text: this.textCodec,
       }),
       signal,
     );
@@ -1128,6 +1145,7 @@ export class DirectCpicSession {
       const response = await this.#exchange(
         encodeCpicCutFunctionRequest({
           functionName: "SYSTEM_RESET_RFC_SERVER",
+          text: this.textCodec,
         }),
         signal,
         owner,
@@ -1140,6 +1158,7 @@ export class DirectCpicSession {
         encodeCpicFunctionRequest({
           functionName: "RFC_PING",
           sessionId: this.#cpicSessionId,
+          text: this.textCodec,
         }),
         signal,
         owner,
@@ -1166,12 +1185,16 @@ export class DirectCpicSession {
     const cached = cache?.get(functionName);
     if (cached !== undefined) return cached;
     const response = await this.exchange(
-      buildRfcGetFunctionInterfaceRequest(functionName),
+      buildRfcGetFunctionInterfaceRequest(functionName, this.textCodec),
       signal,
     );
     const decoded = await this.#decodeRegularResponse(response);
     const metadata = await this.#decodeApplicationResult(() =>
-      decodeRfcFunctionInterfaceResult(functionName, decoded.fields));
+      decodeRfcFunctionInterfaceResult(
+        functionName,
+        decoded.fields,
+        this.textCodec,
+      ));
     cache?.set(functionName, metadata);
     return metadata;
   }
@@ -1212,13 +1235,18 @@ export class DirectCpicSession {
       functionName,
       language,
     );
+    const bootstrap = rfcMetadataGetBootstrap(this.textCodec.characterBytes);
     const output = await this.invokeClassicWithMetadata(
-      RFC_METADATA_GET_BOOTSTRAP.metadata,
+      bootstrap.metadata,
       invocation.input,
-      RFC_METADATA_GET_BOOTSTRAP.structures,
+      bootstrap.structures,
       signal,
     );
-    return normalizeRfcMetadataGetFunctionResult(functionName, output);
+    return normalizeRfcMetadataGetFunctionResult(
+      functionName,
+      output,
+      this.textCodec.characterBytes,
+    );
   }
 
   /**
@@ -1239,13 +1267,18 @@ export class DirectCpicSession {
       functionName,
       language,
     );
+    const bootstrap = rfcMetadataGetBootstrap(this.textCodec.characterBytes);
     const output = await this.invokeClassicWithMetadata(
-      RFC_METADATA_GET_BOOTSTRAP.metadata,
+      bootstrap.metadata,
       invocation.input,
-      RFC_METADATA_GET_BOOTSTRAP.structures,
+      bootstrap.structures,
       signal,
     );
-    return normalizeRfcMetadataGetRecursiveFunctionResult(functionName, output);
+    return normalizeRfcMetadataGetRecursiveFunctionResult(
+      functionName,
+      output,
+      this.textCodec.characterBytes,
+    );
   }
 
   async invokeClassic(
@@ -1361,7 +1394,7 @@ export class DirectCpicSession {
         metadata,
         invocation.input,
         structures,
-        invocation.options,
+        { ...invocation.options, text: this.textCodec },
         recursiveMetadata,
       ),
       signal,
@@ -1373,7 +1406,7 @@ export class DirectCpicSession {
         metadata,
         decoded.fields,
         structures,
-        invocation.options,
+        { ...invocation.options, text: this.textCodec },
         recursiveMetadata,
       ));
   }
@@ -1460,7 +1493,7 @@ export class DirectCpicSession {
         metadata,
         invocation.input,
         structures,
-        invocation.options,
+        { ...invocation.options, text: this.textCodec },
         recursiveMetadata,
       );
     } catch (cause) {
@@ -1473,7 +1506,7 @@ export class DirectCpicSession {
         metadata,
         decoded.fields,
         structures,
-        invocation.options,
+        { ...invocation.options, text: this.textCodec },
         recursiveMetadata,
       ));
   }
@@ -1492,12 +1525,12 @@ export class DirectCpicSession {
     const cached = cache?.get(structureName);
     if (cached !== undefined) return cached;
     const response = await this.exchange(
-      buildDdIfFieldInfoGetRequest(structureName),
+      buildDdIfFieldInfoGetRequest(structureName, "E", this.textCodec),
       signal,
     );
     const decoded = await this.#decodeRegularResponse(response);
     const rowName = await this.#decodeApplicationResult(() =>
-      detectDdIfTableTypeRowName(structureName, decoded.fields));
+      detectDdIfTableTypeRowName(structureName, decoded.fields, this.textCodec));
     if (rowName !== undefined) {
       const cachedRow = cache?.get(rowName);
       if (cachedRow !== undefined) {
@@ -1507,12 +1540,12 @@ export class DirectCpicSession {
       }
       // Follow one level only: rows of a TABLES parameter are flat structures.
       const rowResponse = await this.exchange(
-        buildDdIfFieldInfoGetRequest(rowName),
+        buildDdIfFieldInfoGetRequest(rowName, "E", this.textCodec),
         signal,
       );
       const decodedRow = await this.#decodeRegularResponse(rowResponse);
       const rowDefinition = await this.#decodeApplicationResult(() =>
-        decodeDdIfFieldInfoGetResult(rowName, decodedRow.fields));
+        decodeDdIfFieldInfoGetResult(rowName, decodedRow.fields, this.textCodec));
       cache?.set(rowName, rowDefinition);
       const definition = tableTypeRowDefinition(structureName, rowDefinition);
       cache?.set(structureName, definition);
@@ -1522,6 +1555,7 @@ export class DirectCpicSession {
       decodeDdIfFieldInfoGetResult(
         structureName,
         decoded.fields,
+        this.textCodec,
       ));
     cache?.set(structureName, definition);
     return definition;
@@ -1555,13 +1589,18 @@ export class DirectCpicSession {
       structureName,
       language,
     );
+    const bootstrap = rfcMetadataGetBootstrap(this.textCodec.characterBytes);
     const output = await this.invokeClassicWithMetadata(
-      RFC_METADATA_GET_BOOTSTRAP.metadata,
+      bootstrap.metadata,
       invocation.input,
-      RFC_METADATA_GET_BOOTSTRAP.structures,
+      bootstrap.structures,
       signal,
     );
-    return normalizeRfcMetadataGetStructureResult(structureName, output);
+    return normalizeRfcMetadataGetStructureResult(
+      structureName,
+      output,
+      this.textCodec.characterBytes,
+    );
   }
 
   /**
@@ -1582,10 +1621,13 @@ export class DirectCpicSession {
       functionNames,
       structureNames,
     );
+    const bootstrap = rfcMetadataGetTimestampBootstrap(
+      this.textCodec.characterBytes,
+    );
     const output = await this.invokeClassicWithMetadata(
-      RFC_METADATA_GET_TIMESTAMP_BOOTSTRAP.metadata,
+      bootstrap.metadata,
       invocation.input,
-      RFC_METADATA_GET_TIMESTAMP_BOOTSTRAP.structures,
+      bootstrap.structures,
       signal,
     );
     return normalizeRfcMetadataGetTimestamps(
@@ -1610,12 +1652,16 @@ export class DirectCpicSession {
     const cached = cache?.get(structureName);
     if (cached !== undefined) return cached;
     const response = await this.exchange(
-      buildRfcGetStructureDefinitionRequest(structureName),
+      buildRfcGetStructureDefinitionRequest(structureName, this.textCodec),
       signal,
     );
     const decoded = await this.#decodeRegularResponse(response);
     const rowName = await this.#decodeApplicationResult(() =>
-      detectRfcStructureDefinitionRowName(structureName, decoded.fields));
+      detectRfcStructureDefinitionRowName(
+        structureName,
+        decoded.fields,
+        this.textCodec,
+      ));
     if (rowName !== undefined) {
       const cachedRow = cache?.get(rowName);
       if (cachedRow !== undefined) {
@@ -1627,19 +1673,27 @@ export class DirectCpicSession {
       // owned by its line structure. Resolve that concrete structure once;
       // do not recursively follow peer-controlled aliases without a bound.
       const rowResponse = await this.exchange(
-        buildRfcGetStructureDefinitionRequest(rowName),
+        buildRfcGetStructureDefinitionRequest(rowName, this.textCodec),
         signal,
       );
       const decodedRow = await this.#decodeRegularResponse(rowResponse);
       const rowDefinition = await this.#decodeApplicationResult(() =>
-        decodeRfcStructureDefinitionResult(rowName, decodedRow.fields));
+        decodeRfcStructureDefinitionResult(
+          rowName,
+          decodedRow.fields,
+          this.textCodec,
+        ));
       cache?.set(rowName, rowDefinition);
       const definition = tableTypeRowDefinition(structureName, rowDefinition);
       cache?.set(structureName, definition);
       return definition;
     }
     const definition = await this.#decodeApplicationResult(() =>
-      decodeRfcStructureDefinitionResult(structureName, decoded.fields));
+      decodeRfcStructureDefinitionResult(
+        structureName,
+        decoded.fields,
+        this.textCodec,
+      ));
     cache?.set(structureName, definition);
     return definition;
   }
@@ -1765,6 +1819,20 @@ export class DirectCpicSession {
         const messages = disposition === "normal-deallocation"
           ? decoder.pushTerminalDeallocation(payload)
           : decoder.push(payload);
+        if (
+          decoder.fragmentCount > 0 &&
+          isAppcFragmentHeldByPartner(decodeAppcHeader(payload))
+        ) {
+          this.#setup.sent(AppcFunction.Receive, false);
+          await this.#transport.send(
+            encodeAppcReceiveRequest({
+              conversationId: this.#conversationId,
+              communicationIndex: 0xffff,
+              connectionIndex: this.#connectionIndex,
+            }),
+            signal,
+          );
+        }
         if (messages.length > 0) {
           if (messages.length !== 1) {
             throw new Error("APPC reply contained more than one RFC message");
@@ -1791,7 +1859,7 @@ export class DirectCpicSession {
           if (isCpicRfcCallbackRequest(message.data)) {
             if (!allowCallbacks || this.#callbacks === undefined) {
               throw new RfcCallbackNotRegisteredError(
-                decodeCpicRfcCallbackRequest(message.data).functionName,
+                decodeCpicRfcCallbackRequest(message.data, this.textCodec).functionName,
               );
             }
             callbackCount += 1;
@@ -1800,11 +1868,17 @@ export class DirectCpicSession {
                 `server exceeded ${DEFAULT_MAX_RFC_CALLBACKS_PER_CALL} RFC callbacks in one call`,
               );
             }
-            const callbackRequest = decodeCpicRfcCallbackRequest(message.data);
+            const callbackRequest = decodeCpicRfcCallbackRequest(
+              message.data,
+              this.textCodec,
+            );
             const handler = this.#callbacks.get(callbackRequest.functionName);
             let callbackResponse: Buffer;
             if (handler === undefined) {
-              callbackResponse = encodeCpicRfcCallbackException("FU_NOT_FOUND");
+              callbackResponse = encodeCpicRfcCallbackException(
+                "FU_NOT_FOUND",
+                this.textCodec,
+              );
             } else {
               const response = Reflect.apply(handler, undefined, [
                 callbackRequest,
@@ -1821,6 +1895,7 @@ export class DirectCpicSession {
               callbackResponse = encodeCpicRfcCallbackResponse(
                 response,
                 callbackRequest.requestedOutputs,
+                this.textCodec,
               );
             }
             outgoingPlan = this.#planOutgoingRequest(
@@ -1910,10 +1985,10 @@ export class DirectCpicSession {
     let decoded: DecodedCpicFunctionResultFields;
     try {
       decoded = kind === "reset"
-        ? decodeCpicResetServerContextResultFields(response)
+        ? decodeCpicResetServerContextResultFields(response, this.textCodec)
         : kind === "sessionRefresh"
-          ? decodeCpicSessionRefreshResultFields(response)
-          : decodeCpicFunctionResultFields(response);
+          ? decodeCpicSessionRefreshResultFields(response, this.textCodec)
+          : decodeCpicFunctionResultFields(response, this.textCodec);
     } catch (cause) {
       const failure = createRfcFailure({
         category: RfcFailureCategory.MalformedProtocol,

@@ -1,6 +1,7 @@
-import type {
-  RfcStructureDefinition,
-  RfcStructureField,
+import {
+  structureCharacterBytes,
+  type RfcStructureDefinition,
+  type RfcStructureField,
 } from "../metadata/rfc-structure-definition.js";
 import {
   decodeAbapChar,
@@ -8,6 +9,7 @@ import {
   encodeAbapChar,
 } from "../protocol/classic-rfc.js";
 import { DEFAULT_MAX_CPIC_FIELD_LENGTH } from "../protocol/cpic.js";
+import { UNICODE_TEXT_CODEC, type RfcTextCodec } from "../protocol/text-codec.js";
 import {
   intrinsicUint8ArrayByteLength,
   snapshotUint8Array,
@@ -62,6 +64,8 @@ export interface ClassicStructureCodecOptions {
   readonly bcd?: ClassicBcdMode;
   /** Return packed fields with invalid digits or sign as `hex:` text. */
   readonly invalidPacked?: InvalidPackedMode;
+  /** Partner text encoding; its width must match the structure layout. */
+  readonly text?: RfcTextCodec;
 }
 
 const MAX_CLASSIC_STRUCTURE_FIELDS = 100_000;
@@ -83,9 +87,17 @@ export function snapshotClassicStructureDefinition(
   const name = definition.name;
   const byteLength = definition.byteLength;
   const source = definition.fields;
+  const characterBytes = definition.characterBytes;
   const expectedName = requestedName ?? name;
   if (typeof name !== "string" || name.length === 0 || name !== expectedName) {
     throw new Error(`${expectedName} structure definition has an invalid name`);
+  }
+  if (
+    characterBytes !== undefined &&
+    characterBytes !== 1 &&
+    characterBytes !== 2
+  ) {
+    throw new RangeError(`${name} structure characterBytes must be 1 or 2`);
   }
   if (!Number.isSafeInteger(byteLength) || byteLength < 0) {
     throw new RangeError(`${name} structure byteLength must be a non-negative safe integer`);
@@ -150,6 +162,7 @@ export function snapshotClassicStructureDefinition(
     name,
     byteLength,
     fields: Object.freeze(fields),
+    ...(characterBytes === 1 ? { characterBytes } : {}),
   });
   validatedStructureDefinitions.add(snapshot);
   return snapshot;
@@ -178,17 +191,38 @@ function integer(
   return value;
 }
 
-function characterLength(field: RfcStructureField, fieldPath: string): number {
-  if ((field.internalLength & 1) !== 0) {
+/** Logical character count of one character-like structure field. */
+export function classicFieldCharacterLength(
+  field: RfcStructureField,
+  characterBytes: 1 | 2,
+  fieldPath: string,
+): number {
+  if (field.internalLength % characterBytes !== 0) {
     throw new Error(`${fieldPath} Unicode character width must be even`);
   }
-  return field.internalLength / 2;
+  return field.internalLength / characterBytes;
+}
+
+function structureText(
+  definition: RfcStructureDefinition,
+  text: RfcTextCodec | undefined,
+): RfcTextCodec {
+  const resolved = text ?? UNICODE_TEXT_CODEC;
+  if (resolved.characterBytes !== structureCharacterBytes(definition)) {
+    throw new Error(
+      `${definition.name} structure layout uses ` +
+        `${structureCharacterBytes(definition)}-byte characters, but the ` +
+        `partner code page ${resolved.codePage} uses ${resolved.characterBytes}`,
+    );
+  }
+  return resolved;
 }
 
 function initialValue(
   field: RfcStructureField,
   fieldPath: string,
   int8Mode: ClassicInt8Mode,
+  characterBytes: 1 | 2,
 ): unknown {
   if (isClassicTemporalExid(field.exid)) {
     return classicTemporalInitialValue(field.exid);
@@ -197,7 +231,9 @@ function initialValue(
     case "C":
       return "";
     case "N":
-      return "0".repeat(characterLength(field, fieldPath));
+      return "0".repeat(
+        classicFieldCharacterLength(field, characterBytes, fieldPath),
+      );
     case "D":
       return "00000000";
     case "T":
@@ -221,7 +257,11 @@ function initialValue(
   }
 }
 
-function assertFieldCodec(field: RfcStructureField, fieldPath: string): void {
+function assertFieldCodec(
+  field: RfcStructureField,
+  fieldPath: string,
+  characterBytes: 1 | 2,
+): void {
   if (isClassicTemporalExid(field.exid)) {
     const byteLength = classicTemporalByteLength(field.exid);
     if (field.internalLength !== byteLength) {
@@ -234,16 +274,20 @@ function assertFieldCodec(field: RfcStructureField, fieldPath: string): void {
   switch (field.exid) {
     case "C":
     case "N":
-      characterLength(field, fieldPath);
+      classicFieldCharacterLength(field, characterBytes, fieldPath);
       return;
     case "D":
-      if (field.internalLength !== 16) {
-        throw new Error(`${fieldPath} DATE must occupy 16 Unicode bytes`);
+      if (field.internalLength !== 8 * characterBytes) {
+        throw new Error(
+          `${fieldPath} DATE must occupy ${8 * characterBytes} bytes`,
+        );
       }
       return;
     case "T":
-      if (field.internalLength !== 12) {
-        throw new Error(`${fieldPath} TIME must occupy 12 Unicode bytes`);
+      if (field.internalLength !== 6 * characterBytes) {
+        throw new Error(
+          `${fieldPath} TIME must occupy ${6 * characterBytes} bytes`,
+        );
       }
       return;
     case "X":
@@ -302,14 +346,18 @@ function assertFieldCodec(field: RfcStructureField, fieldPath: string): void {
   }
 }
 
-/** Validate every field and the captured Unicode classic-row geometry. */
+/** Validate every field and the captured classic-row geometry. */
 export function validateClassicStructureCodec(
   definition: RfcStructureDefinition,
   requestedName?: string,
 ): RfcStructureDefinition {
   const normalized = snapshotClassicStructureDefinition(definition, requestedName);
   for (const field of normalized.fields) {
-    assertFieldCodec(field, path(normalized, field));
+    assertFieldCodec(
+      field,
+      path(normalized, field),
+      structureCharacterBytes(normalized),
+    );
   }
   return normalized;
 }
@@ -340,6 +388,7 @@ function writeValue(
   field: RfcStructureField,
   value: unknown,
   int8Mode: ClassicInt8Mode,
+  text: RfcTextCodec,
 ): void {
   const fieldPath = path(definition, field);
   const offset = field.offset;
@@ -359,36 +408,39 @@ function writeValue(
   switch (field.exid) {
     case "C": { // fixed CHAR
       if (typeof value !== "string") throw new TypeError(`${fieldPath} expects a string`);
-      encodeAbapChar(value, characterLength(field, fieldPath)).copy(target, offset);
+      encodeAbapChar(
+        value,
+        classicFieldCharacterLength(field, text.characterBytes, fieldPath),
+        text,
+      ).copy(target, offset);
       return;
     }
     case "N": { // NUMC
-      const characters = characterLength(field, fieldPath);
+      const characters = classicFieldCharacterLength(
+        field,
+        text.characterBytes,
+        fieldPath,
+      );
       if (typeof value !== "string" || !/^\d*$/u.test(value) || value.length > characters) {
         throw new TypeError(
           `${fieldPath} expects at most ${characters} decimal digits`,
         );
       }
-      encodeAbapChar(value.padStart(characters, "0"), characters).copy(target, offset);
+      encodeAbapChar(value.padStart(characters, "0"), characters, text)
+        .copy(target, offset);
       return;
     }
     case "D": { // YYYYMMDD
-      if (field.internalLength !== 16) {
-        throw new Error(`${fieldPath} DATE must occupy 16 Unicode bytes`);
-      }
       if (typeof value !== "string") throw new TypeError(`${fieldPath} expects YYYYMMDD`);
-      Buffer.from(classicDateWireText(value, fieldPath), "utf16le").copy(
+      text.encode(classicDateWireText(value, fieldPath), fieldPath).copy(
         target,
         offset,
       );
       return;
     }
     case "T": { // HHMMSS
-      if (field.internalLength !== 12) {
-        throw new Error(`${fieldPath} TIME must occupy 12 Unicode bytes`);
-      }
       if (typeof value !== "string") throw new TypeError(`${fieldPath} expects HHMMSS`);
-      Buffer.from(classicTimeWireText(value, fieldPath), "utf16le").copy(
+      text.encode(classicTimeWireText(value, fieldPath), fieldPath).copy(
         target,
         offset,
       );
@@ -407,7 +459,7 @@ function writeValue(
       snapshotUint8Array(value, fieldPath, byteLength).copy(target, offset);
       return;
     }
-    case "F": { // IEEE-754 binary64 for the admitted Unicode-4103 profile
+    case "F": { // IEEE-754 binary64, little-endian like every admitted partner
       if (field.internalLength !== 8 || typeof value !== "number" || !Number.isFinite(value)) {
         throw new TypeError(`${fieldPath} expects a finite 8-byte float`);
       }
@@ -472,29 +524,26 @@ function readValue(
   int8Mode: ClassicInt8Mode,
   bcd: ClassicBcdMode,
   invalidPacked: InvalidPackedMode,
+  text: RfcTextCodec,
 ): unknown {
   const fieldPath = path(definition, field);
+  const characters = (): number =>
+    classicFieldCharacterLength(field, text.characterBytes, fieldPath);
   const value = source.subarray(field.offset, field.offset + field.internalLength);
   if (isClassicTemporalExid(field.exid)) {
     return decodeClassicTemporal(field.exid, value, fieldPath);
   }
   switch (field.exid) {
     case "C":
-      return decodeAbapChar(value, characterLength(field, fieldPath));
+      return decodeAbapChar(value, characters(), text);
     case "N":
-      return decodeAbapChar(value, characterLength(field, fieldPath));
+      return decodeAbapChar(value, characters(), text);
     case "D": {
-      const decoded = decodeAbapFixedChar(
-        value,
-        characterLength(field, fieldPath),
-      );
+      const decoded = decodeAbapFixedChar(value, characters(), text);
       return classicDatePublicText(decoded, fieldPath);
     }
     case "T": {
-      const decoded = decodeAbapFixedChar(
-        value,
-        characterLength(field, fieldPath),
-      );
+      const decoded = decodeAbapFixedChar(value, characters(), text);
       return classicTimePublicText(decoded, fieldPath);
     }
     case "X":
@@ -548,7 +597,7 @@ function readValue(
   }
 }
 
-/** Encode one fixed-layout classic Unicode structure. */
+/** Encode one fixed-layout classic structure. */
 export function encodeClassicStructure(
   definition: RfcStructureDefinition,
   input: ClassicStructureInput,
@@ -562,6 +611,7 @@ export function encodeClassicStructure(
   snapshotInvalidPackedMode(options.invalidPacked);
   const normalized = validateClassicStructureCodec(definition);
   assertFixedStructure(normalized);
+  const text = structureText(normalized, options.text);
   const fields = new Map(
     normalized.fields.map((field) => [field.fieldName, field]),
   );
@@ -580,21 +630,31 @@ export function encodeClassicStructure(
       field,
       supplied
         ? input[field.fieldName]
-        : initialValue(field, path(normalized, field), int8Mode),
+        : initialValue(
+            field,
+            path(normalized, field),
+            int8Mode,
+            text.characterBytes,
+          ),
       int8Mode,
+      text,
     );
     if (field.exid === "C" || field.exid === "N") {
       const fieldEnd = field.offset + field.internalLength;
       const nextOffset = normalized.fields[index + 1]?.offset ?? normalized.byteLength;
       const paddingLength = nextOffset - fieldEnd;
-      if ((paddingLength & 1) !== 0) {
+      if (paddingLength % text.characterBytes !== 0) {
         throw new Error(
           `${path(normalized, field)} has an odd Unicode alignment tail`,
         );
       }
-      if (paddingLength > 0) {
+      // Alignment gaps carry no data. Keep them zero in the single-byte layout.
+      if (paddingLength > 0 && text.characterBytes === 2) {
         const fill = field.exid === "C" ? " " : "0";
-        Buffer.from(fill.repeat(paddingLength / 2), "utf16le").copy(
+        text.encode(
+          fill.repeat(paddingLength / text.characterBytes),
+          path(normalized, field),
+        ).copy(
           result,
           fieldEnd,
         );
@@ -604,7 +664,7 @@ export function encodeClassicStructure(
   return result;
 }
 
-/** Decode one fixed-layout classic Unicode structure into plain values. */
+/** Decode one fixed-layout classic structure into plain values. */
 export function decodeClassicStructure(
   definition: RfcStructureDefinition,
   value: Uint8Array,
@@ -618,6 +678,7 @@ export function decodeClassicStructure(
   const invalidPacked = snapshotInvalidPackedMode(options.invalidPacked);
   const normalized = validateClassicStructureCodec(definition);
   assertFixedStructure(normalized);
+  const text = structureText(normalized, options.text);
   if (!(value instanceof Uint8Array)) {
     throw new TypeError(`${normalized.name} structure expects Uint8Array bytes`);
   }
@@ -639,6 +700,7 @@ export function decodeClassicStructure(
         int8Mode,
         bcd,
         invalidPacked,
+        text,
       ),
       enumerable: true,
       configurable: true,

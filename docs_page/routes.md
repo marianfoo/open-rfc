@@ -32,9 +32,37 @@ connector canonicalizes percent escapes and SAP's cookie `!` substitution,
 sends CPIC ticket field `0x0670`, and omits the password field. This changes
 authentication only; it does not encrypt or authenticate the network peer.
 
-Non-Unicode and MDMP partners are outside the current boundary. The Unicode
-little-endian path uses SAP code page 4103; a different negotiated partner code
-page must be rejected until a matching codec exists.
+## Non-Unicode partners (preview)
+
+The gateway reports the partner's SAP code page during the handshake, and
+open-rfc selects the matching text encoding. There is nothing to configure.
+
+| Partner | Code pages | Status |
+|---|---|---|
+| Unicode, little-endian | 4103 | Supported |
+| Non-Unicode, Western European (ISO 8859-1) | 1100 | Preview; tried on one live kernel 7.22 system |
+| Non-Unicode, other single-byte | 1160, 1401, 1404, 1500, 1504, 1610, 1614, 1700, 1704, 1800, 1804, 1900, 1904, 8600, 8604, 8700, 8704 | Preview; character tables tested offline only |
+| Non-Unicode, double-byte (for example Japanese, Chinese, Korean) | 8000, 8300, 8400, 8500 and others | Rejected before logon |
+| Unicode, big-endian | 4102 | Rejected before logon |
+| MDMP | Depends on the logon language | Unsupported |
+
+On a non-Unicode partner:
+
+- `CHAR`-like values can hold only characters of the partner's code page. A
+  value that does not fit, such as `€` on code page 1100, is refused with a
+  `RangeError` before the call is sent. It is never replaced or truncated.
+- `STRING` and recursive xRFC values travel as UTF-8, so open-rfc sends them
+  unchanged. The partner converts them to its own code page and may replace
+  characters it does not have; open-rfc cannot detect that.
+- A logon reply that names another code page than the gateway is rejected, to
+  avoid decoding text with the wrong characters.
+- Text stored under another code page, as on an MDMP system, decodes to wrong
+  characters, as it does with the SAP NW RFC SDK. open-rfc cannot recognize an
+  MDMP system that reports one matching code page.
+- Raw [callback](api.md#client-and-call-options) values must use the partner's encoding. Read
+  `connectionInfo.partnerCodepage` and `connectionInfo.partnerBytesPerChar`.
+- Requests above 28,000 bytes use CPIC streaming by default, as on any
+  direct route. Large replies need no setting.
 
 ## Message-server parameters (unsupported preview)
 

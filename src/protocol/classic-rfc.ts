@@ -11,9 +11,10 @@ import {
   DEFAULT_MAX_CPIC_FIELD_LENGTH,
   type CpicField,
 } from "./cpic.js";
-import { assertUnicodeScalarText } from "../values/unicode-scalar.js";
+import { UNICODE_TEXT_CODEC, type RfcTextCodec } from "./text-codec.js";
 
 export const RFC_FUNINT_UNICODE_ROW_LENGTH = 402;
+export const RFC_FUNINT_SINGLE_BYTE_ROW_LENGTH = 209;
 export const DEFAULT_MAX_CLASSIC_RFC_TABLE_DECODED_BYTES =
   DEFAULT_MAX_CPIC_FIELD_CHAIN_LENGTH;
 export const DEFAULT_MAX_CLASSIC_RFC_RESULT_TABLE_DECODED_BYTES =
@@ -77,59 +78,68 @@ function characterCount(value: number, field: string): void {
   }
 }
 
-/** Encode a fixed-width Unicode classic-RFC CHAR value, padded with spaces. */
-export function encodeAbapChar(value: string, characters: number): Buffer {
+/** Encode a fixed-width classic-RFC CHAR value, padded with spaces. */
+export function encodeAbapChar(
+  value: string,
+  characters: number,
+  text: RfcTextCodec = UNICODE_TEXT_CODEC,
+): Buffer {
   characterCount(characters, "ABAP CHAR length");
-  assertUnicodeScalarText(value, "ABAP CHAR value");
   if (value.length > characters) {
     throw new RangeError(
       `ABAP CHAR value of ${value.length} characters does not fit CHAR(${characters})`,
     );
   }
-  return Buffer.from(value.padEnd(characters, " "), "utf16le");
+  return text.encode(value.padEnd(characters, " "), "ABAP CHAR value");
 }
 
 function decodeAbapCharacterBytes(
   value: Uint8Array,
   expectedCharacters: number | undefined,
+  text: RfcTextCodec,
 ): string {
   const encoded = Buffer.from(value);
-  if ((encoded.byteLength & 1) !== 0) {
+  if (encoded.byteLength % text.characterBytes !== 0) {
     throw new RangeError("Unicode ABAP CHAR must have an even byte length");
   }
   if (expectedCharacters !== undefined) {
     characterCount(expectedCharacters, "expected ABAP CHAR length");
-    const expectedBytes = expectedCharacters * 2;
+    const expectedBytes = expectedCharacters * text.characterBytes;
     if (encoded.byteLength !== expectedBytes) {
       throw new RangeError(
-        `Unicode ABAP CHAR must contain exactly ${expectedBytes} bytes; ` +
+        `ABAP CHAR must contain exactly ${expectedBytes} bytes; ` +
           `received ${encoded.byteLength}`,
       );
     }
   }
-  const decoded = encoded.toString("utf16le");
-  assertUnicodeScalarText(decoded, "decoded ABAP CHAR value");
-  return decoded;
+  return text.decode(encoded, "decoded ABAP CHAR value");
 }
 
-/** Decode fixed or variable Unicode classic-RFC CHAR bytes and strip padding. */
+/** Decode fixed or variable classic-RFC CHAR bytes and strip padding. */
 export function decodeAbapChar(
   value: Uint8Array,
   expectedCharacters?: number,
+  text: RfcTextCodec = UNICODE_TEXT_CODEC,
 ): string {
-  return decodeAbapCharacterBytes(value, expectedCharacters).replace(/ +$/u, "");
+  return decodeAbapCharacterBytes(value, expectedCharacters, text)
+    .replace(/ +$/u, "");
 }
 
 /** Decode an exact-width character value whose spaces are semantic data. */
 export function decodeAbapFixedChar(
   value: Uint8Array,
   expectedCharacters: number,
+  text: RfcTextCodec = UNICODE_TEXT_CODEC,
 ): string {
-  return decodeAbapCharacterBytes(value, expectedCharacters);
+  return decodeAbapCharacterBytes(value, expectedCharacters, text);
 }
 
-function decodeParameterName(value: Uint8Array, field: string): string {
-  const name = decodeAbapChar(value);
+function decodeParameterName(
+  value: Uint8Array,
+  field: string,
+  text: RfcTextCodec,
+): string {
+  const name = decodeAbapChar(value, undefined, text);
   if (name.length === 0 || /[\u0000-\u001f\u007f]/u.test(name)) {
     throw new Error(`${field} is not a valid non-empty RFC parameter name`);
   }
@@ -260,7 +270,10 @@ function preflightClassicRfcResultBytes(fields: readonly CpicField[]): void {
   }
 }
 
-function preflightClassicRfcTableBytes(fields: readonly CpicField[]): void {
+function preflightClassicRfcTableBytes(
+  fields: readonly CpicField[],
+  text: RfcTextCodec,
+): void {
   let resultDecodedBytes = 0n;
   const tableLimit = BigInt(DEFAULT_MAX_CLASSIC_RFC_TABLE_DECODED_BYTES);
   const resultLimit = BigInt(DEFAULT_MAX_CLASSIC_RFC_RESULT_TABLE_DECODED_BYTES);
@@ -271,7 +284,7 @@ function preflightClassicRfcTableBytes(fields: readonly CpicField[]): void {
     const headerField = fields[index + 1];
     if (headerField?.tag !== CpicTag.TableHeader) continue;
 
-    const name = decodeParameterName(field.value, "table parameter name");
+    const name = decodeParameterName(field.value, "table parameter name", text);
     const header = decodeRfcTableHeader(headerField.value);
     let tableDecodedBytes = 0n;
     let rowCount = 0;
@@ -355,8 +368,9 @@ function preflightClassicRfcTableBytes(fields: readonly CpicField[]): void {
  */
 export function decodeClassicRfcResult(
   fields: readonly CpicField[],
+  text: RfcTextCodec = UNICODE_TEXT_CODEC,
 ): ClassicRfcResult {
-  return decodeClassicRfcResultWithOwnership(fields, false);
+  return decodeClassicRfcResultWithOwnership(fields, false, text);
 }
 
 /**
@@ -367,16 +381,18 @@ export function decodeClassicRfcResult(
  */
 export function decodeOwnedClassicRfcResult(
   fields: readonly CpicField[],
+  text: RfcTextCodec = UNICODE_TEXT_CODEC,
 ): ClassicRfcResult {
-  return decodeClassicRfcResultWithOwnership(fields, true);
+  return decodeClassicRfcResultWithOwnership(fields, true, text);
 }
 
 function decodeClassicRfcResultWithOwnership(
   fields: readonly CpicField[],
   borrowOwnedValues: boolean,
+  text: RfcTextCodec,
 ): ClassicRfcResult {
   preflightClassicRfcResultBytes(fields);
-  preflightClassicRfcTableBytes(fields);
+  preflightClassicRfcTableBytes(fields, text);
   const requestedOutputs: string[] = [];
   const scalars: ClassicRfcScalar[] = [];
   const tables: ClassicRfcTable[] = [];
@@ -389,7 +405,7 @@ function decodeClassicRfcResultWithOwnership(
 
     if (field.tag === CpicTag.RequestedOutput) {
       requestedOutputs.push(
-        decodeParameterName(field.value, "requested output name"),
+        decodeParameterName(field.value, "requested output name", text),
       );
       continue;
     }
@@ -452,7 +468,7 @@ function decodeClassicRfcResultWithOwnership(
     }
 
     if (field.tag === CpicTag.ParameterName) {
-      const name = decodeParameterName(field.value, "scalar parameter name");
+      const name = decodeParameterName(field.value, "scalar parameter name", text);
       const valueField = fields[index + 1];
       if (valueField?.tag !== CpicTag.ParameterValue) {
         throw new Error(`classic RFC scalar ${name} is not followed by its value`);
@@ -474,7 +490,7 @@ function decodeClassicRfcResultWithOwnership(
     }
 
     if (field.tag === CpicTag.TableName) {
-      const name = decodeParameterName(field.value, "table parameter name");
+      const name = decodeParameterName(field.value, "table parameter name", text);
       const headerField = fields[index + 1];
       if (headerField?.tag !== CpicTag.TableHeader) {
         throw new Error(`classic RFC table ${name} is not followed by its header`);
@@ -571,8 +587,15 @@ function decodeClassicRfcResultWithOwnership(
   return { requestedOutputs, scalars, tables, xrfcParameters };
 }
 
+/** Stable RFC_FUNINT prefix width for the partner's character width. */
+export function rfcFunintRowLength(text: RfcTextCodec): number {
+  return text.characterBytes === 1
+    ? RFC_FUNINT_SINGLE_BYTE_ROW_LENGTH
+    : RFC_FUNINT_UNICODE_ROW_LENGTH;
+}
+
 /**
- * Decode one Unicode RFC_FUNINT row returned by metadata bootstrap.
+ * Decode one RFC_FUNINT row returned by metadata bootstrap.
  *
  * The row width is a property of the peer's release, not of the wire format:
  * later releases append fields to RFC_FUNINT, and one profile is already
@@ -581,30 +604,40 @@ function decodeClassicRfcResultWithOwnership(
  * `decodeDdIfDfiesRow` does for DFIES. A short row is still refused - completing
  * one with ABAP initial bytes would invent values the peer never sent.
  */
-export function decodeRfcFunintRow(value: Uint8Array): RfcFunintParameter {
-  if (value.byteLength < RFC_FUNINT_UNICODE_ROW_LENGTH) {
+export function decodeRfcFunintRow(
+  value: Uint8Array,
+  text: RfcTextCodec = UNICODE_TEXT_CODEC,
+): RfcFunintParameter {
+  const minimumRowLength = rfcFunintRowLength(text);
+  if (value.byteLength < minimumRowLength) {
     throw new RangeError(
-      `Unicode RFC_FUNINT row must contain at least ${RFC_FUNINT_UNICODE_ROW_LENGTH} ` +
+      `RFC_FUNINT row must contain at least ${minimumRowLength} ` +
         `bytes; received ${value.byteLength}`,
     );
   }
   const reader = new CheckedByteReader(
-    value.subarray(0, RFC_FUNINT_UNICODE_ROW_LENGTH),
+    value.subarray(0, minimumRowLength),
     "RFC_FUNINT row",
   );
+  const character = (name: string, length: number): string =>
+    decodeAbapChar(
+      reader.readBytes(length * text.characterBytes, name),
+      length,
+      text,
+    );
   const result = {
-    parameterClass: decodeAbapChar(reader.readBytes(2, "PARAMCLASS"), 1),
-    parameterName: decodeAbapChar(reader.readBytes(60, "PARAMETER"), 30),
-    tableName: decodeAbapChar(reader.readBytes(60, "TABNAME"), 30),
-    fieldName: decodeAbapChar(reader.readBytes(60, "FIELDNAME"), 30),
-    exid: decodeAbapChar(reader.readBytes(2, "EXID"), 1),
+    parameterClass: character("PARAMCLASS", 1),
+    parameterName: character("PARAMETER", 30),
+    tableName: character("TABNAME", 30),
+    fieldName: character("FIELDNAME", 30),
+    exid: character("EXID", 1),
     position: reader.readInt32LE("POSITION"),
     offset: reader.readInt32LE("OFFSET"),
     internalLength: reader.readInt32LE("INTLENGTH"),
     decimals: reader.readInt32LE("DECIMALS"),
-    defaultValue: decodeAbapChar(reader.readBytes(42, "DEFAULT"), 21),
-    parameterText: decodeAbapChar(reader.readBytes(158, "PARAMTEXT"), 79),
-    optionalText: decodeAbapChar(reader.readBytes(2, "OPTIONAL"), 1),
+    defaultValue: character("DEFAULT", 21),
+    parameterText: character("PARAMTEXT", 79),
+    optionalText: character("OPTIONAL", 1),
   };
   reader.finish();
   if (result.optionalText !== "" && result.optionalText !== "X") {

@@ -207,6 +207,106 @@ const BOOTSTRAP_METADATA: RfcFunctionInterface = Object.freeze({
   resumableExceptionRowCount: 0,
 });
 
+/**
+ * Compact form of the same bootstrap rows on a partner with one-byte
+ * characters: field name, offset, byte length, type. These offsets were read
+ * from DDIC rather than derived: RFC_METADATA_PARAMS aligns its included
+ * RFC_FUNINT to four bytes, so PARAMCLASS starts at 32 and not at 30.
+ */
+function singleByteStructure(
+  name: string,
+  byteLength: number,
+  fields: readonly (readonly [string, number, number, string])[],
+): RfcStructureDefinition {
+  return validateClassicStructureCodec(Object.freeze({
+    name,
+    byteLength,
+    fields: Object.freeze(fields.map(
+      ([fieldName, offset, length, exid], index) =>
+        field(name, fieldName, index + 1, offset, length, exid),
+    )),
+    characterBytes: 1 as const,
+  }), name);
+}
+
+const SINGLE_BYTE_ERROR_STRUCTURES = Object.freeze([
+  singleByteStructure("RFC_FUNC_ERROR", 315, [
+    ["FUNCNAME", 0, 30, "C"],
+    ["EXCEPTION", 30, 30, "C"],
+    ["EXCEPTION_TEXT", 60, 255, "C"],
+  ]),
+  singleByteStructure("RFC_DD_ERROR", 345, [
+    ["TABNAME", 0, 30, "C"],
+    ["FIELDNAME", 30, 30, "C"],
+    ["EXCEPTION", 60, 30, "C"],
+    ["EXCEPTION_TEXT", 90, 255, "C"],
+  ]),
+]);
+
+const SINGLE_BYTE_BOOTSTRAP_STRUCTURES = Object.freeze([
+  singleByteStructure("RFCFUNCTIONNAME", 45, [
+    ["FUNCTIONNAME", 0, 30, "C"],
+    ["BASXML_SUPPORTED", 30, 1, "C"],
+    ["UDAT", 31, 8, "D"],
+    ["UTIME", 39, 6, "T"],
+  ]),
+  singleByteStructure("RFC_MD_DDIC_NAME", 60, [
+    ["TABNAME", 0, 30, "C"],
+    ["FIELDNAME", 30, 30, "C"],
+  ]),
+  singleByteStructure("RFC_METADATA_PARAMS", 244, [
+    ["FUNCNAME", 0, 30, "C"],
+    ["PARAMCLASS", 32, 1, "C"],
+    ["PARAMETER", 33, 30, "C"],
+    ["TABNAME", 63, 30, "C"],
+    ["FIELDNAME", 93, 30, "C"],
+    ["EXID", 123, 1, "C"],
+    ["POSITION", 124, 4, "I"],
+    ["OFFSET", 128, 4, "I"],
+    ["INTLENGTH", 132, 4, "I"],
+    ["DECIMALS", 136, 4, "I"],
+    ["DEFAULT", 140, 21, "C"],
+    ["PARAMTEXT", 161, 79, "C"],
+    ["OPTIONAL", 240, 1, "C"],
+  ]),
+  singleByteStructure("RFC_METADATA_DDIC", 212, [
+    ["TYPENAME", 0, 30, "C"],
+    ["FIELDNAME", 30, 30, "C"],
+    ["COMPTYPE", 60, 1, "C"],
+    ["FIELDTYPE", 61, 30, "C"],
+    ["DATATYPE", 91, 4, "C"],
+    ["TABLENGTH", 95, 6, "N"],
+    ["TABLENGTH_UC", 101, 6, "N"],
+    ["DESCRIPTION", 107, 60, "C"],
+    ["DECIMALS", 167, 6, "N"],
+    ["INTTYPE", 173, 1, "C"],
+    ["OFFSET", 174, 6, "N"],
+    ["OFFSET_UC", 180, 6, "N"],
+    ["INTLEN", 186, 6, "N"],
+    ["INTLEN_UC", 192, 6, "N"],
+    ["TIMESTAMP", 198, 14, "C"],
+  ]),
+  singleByteStructure("RFC_METADATA_DDIC_INDIRECT", 90, [
+    ["TABNAME", 0, 30, "C"],
+    ["FIELDNAME", 30, 30, "C"],
+    ["FIELDTYPE", 60, 30, "C"],
+  ]),
+  ...SINGLE_BYTE_ERROR_STRUCTURES,
+]);
+
+const SINGLE_BYTE_TIMESTAMP_STRUCTURES = Object.freeze([
+  singleByteStructure("RFC_METADATA_FUNC_TIMESTAMP", 44, [
+    ["FUNCNAME", 0, 30, "C"],
+    ["UDAT", 30, 8, "D"],
+    ["UTIME", 38, 6, "T"],
+  ]),
+  singleByteStructure("RFC_METADATA_DDIC_TIMESTAMP", 44, [
+    ["TYPENAME", 0, 30, "C"],
+    ["TIMESTAMP", 30, 14, "C"],
+  ]),
+  ...SINGLE_BYTE_ERROR_STRUCTURES,
+]);
+
 export interface RfcMetadataGetBootstrap {
   readonly metadata: RfcFunctionInterface;
   readonly structures: ReadonlyMap<string, RfcStructureDefinition>;
@@ -273,6 +373,40 @@ export const RFC_METADATA_GET_TIMESTAMP_BOOTSTRAP: RfcMetadataGetBootstrap =
         [definition.name, definition] as const),
     ),
   });
+
+const SINGLE_BYTE_BOOTSTRAP: RfcMetadataGetBootstrap = Object.freeze({
+  metadata: BOOTSTRAP_METADATA,
+  structures: new ImmutableMap(
+    SINGLE_BYTE_BOOTSTRAP_STRUCTURES.map((definition) =>
+      [definition.name, definition] as const),
+  ),
+});
+
+const SINGLE_BYTE_TIMESTAMP_BOOTSTRAP: RfcMetadataGetBootstrap = Object.freeze({
+  metadata: TIMESTAMP_BOOTSTRAP_METADATA,
+  structures: new ImmutableMap(
+    SINGLE_BYTE_TIMESTAMP_STRUCTURES.map((definition) =>
+      [definition.name, definition] as const),
+  ),
+});
+
+/** RFC_METADATA_GET bootstrap in the partner's character width. */
+export function rfcMetadataGetBootstrap(
+  characterBytes: 1 | 2,
+): RfcMetadataGetBootstrap {
+  return characterBytes === 1
+    ? SINGLE_BYTE_BOOTSTRAP
+    : RFC_METADATA_GET_BOOTSTRAP;
+}
+
+/** RFC_METADATA_GET_TIMESTAMP bootstrap in the partner's character width. */
+export function rfcMetadataGetTimestampBootstrap(
+  characterBytes: 1 | 2,
+): RfcMetadataGetBootstrap {
+  return characterBytes === 1
+    ? SINGLE_BYTE_TIMESTAMP_BOOTSTRAP
+    : RFC_METADATA_GET_TIMESTAMP_BOOTSTRAP;
+}
 
 export interface RfcMetadataGetInvocation {
   readonly input: Readonly<Record<string, unknown>>;
@@ -722,17 +856,31 @@ function normalizedFunctionInternalLength(
   exid: string,
   value: number,
   path: string,
+  characterBytes: 1 | 2,
 ): number {
-  // RFC_METADATA_GET reports the Unicode byte width for fixed character-like
-  // scalar parameters. RfcFunintParameter, like RFC_GET_FUNCTION_INTERFACE,
-  // stores their logical character width; the invocation codec applies the
-  // Unicode factor when it writes them. Other scalar and structure lengths
-  // are already byte widths and must remain unchanged.
+  // RFC_METADATA_GET reports the backend's own byte width for fixed
+  // character-like scalar parameters. RfcFunintParameter, like
+  // RFC_GET_FUNCTION_INTERFACE, stores their logical character width; the
+  // invocation codec applies the character width when it writes them. Other
+  // scalar and structure lengths are already byte widths and stay unchanged.
   if (!["C", "N", "D", "T"].includes(exid)) return value;
-  if ((value & 1) !== 0) {
+  if (value % characterBytes !== 0) {
     throw new Error(`${path}.INTLENGTH has an odd Unicode byte width`);
   }
-  return value / 2;
+  return value / characterBytes;
+}
+
+function unicodeParameterLengths(
+  parameters: readonly Readonly<Record<string, unknown>>[],
+): readonly Readonly<Record<string, unknown>>[] {
+  return Object.freeze(parameters.map((row, index) => {
+    const path = `RFC_METADATA_GET output PARAMETERS[${index}]`;
+    if (!["C", "N", "D", "T"].includes(text(row, "EXID", path, 1))) return row;
+    return Object.freeze({
+      ...row,
+      INTLENGTH: integer(row, "INTLENGTH", path) * 2,
+    });
+  }));
 }
 
 function matchingError(
@@ -758,6 +906,7 @@ function matchingError(
 export function normalizeRfcMetadataGetFunctionResult(
   functionName: string,
   value: unknown,
+  characterBytes: 1 | 2 = 2,
 ): RfcMetadataGetFunctionResult {
   const name = metadataName(functionName, "functionName");
   const output = plainRecord(value, "RFC_METADATA_GET output");
@@ -816,6 +965,7 @@ export function normalizeRfcMetadataGetFunctionResult(
         exid,
         integer(row, "INTLENGTH", path),
         path,
+        characterBytes,
       ),
       decimals: integer(row, "DECIMALS", path),
       defaultValue: text(row, "DEFAULT", path, 21),
@@ -958,11 +1108,16 @@ function isCompleteUtclongScalarFallback(
 export function normalizeRfcMetadataGetRecursiveFunctionResult(
   functionName: string,
   value: unknown,
+  characterBytes: 1 | 2 = 2,
 ): RfcMetadataGetRecursiveFunctionResult {
   const name = metadataName(functionName, "functionName");
   const output = plainRecord(value, "RFC_METADATA_GET output");
   assertRecursiveMetadataRowBudget(output);
-  const flat = normalizeRfcMetadataGetFunctionResult(name, output);
+  const flat = normalizeRfcMetadataGetFunctionResult(
+    name,
+    output,
+    characterBytes,
+  );
   const functionErrors = rows(output, "FUNC_ERRORS");
   if (functionErrors.length !== 0) {
     // A matching error was already projected by the flat normalizer. Any
@@ -983,6 +1138,11 @@ export function normalizeRfcMetadataGetRecursiveFunctionResult(
       `DD_ERRORS:${ddicErrors.length}`,
     );
   }
+  const parameters = dataProperty(
+    output,
+    "PARAMETERS",
+    "RFC_METADATA_GET output",
+  );
   const recursiveInput = Object.freeze({
     FUNCTIONNAMES: dataProperty(
       output,
@@ -999,11 +1159,11 @@ export function normalizeRfcMetadataGetRecursiveFunctionResult(
       "INDIRECTTYPES",
       "RFC_METADATA_GET output",
     ),
-    PARAMETERS: dataProperty(
-      output,
-      "PARAMETERS",
-      "RFC_METADATA_GET output",
-    ),
+    // The graph keeps both layouts for types but one width for parameters, and
+    // that width is the Unicode one.
+    PARAMETERS: characterBytes === 1
+      ? unicodeParameterLengths(rows(output, "PARAMETERS"))
+      : parameters,
   });
   const graph = normalizeRecursiveMetadataGraph(recursiveInput);
   const identity = graph.functionIdentity;
@@ -1026,8 +1186,13 @@ export function normalizeRfcMetadataGetRecursiveFunctionResult(
 export function normalizeRfcMetadataGetStructureResult(
   structureName: string,
   value: unknown,
+  characterBytes: 1 | 2 = 2,
 ): RfcMetadataGetStructureResult {
   const name = metadataName(structureName, "structureName");
+  // Every row carries both layouts; use the one this partner sends.
+  const geometry = characterBytes === 1
+    ? { total: "TABLENGTH", offset: "OFFSET", length: "INTLEN" }
+    : { total: "TABLENGTH_UC", offset: "OFFSET_UC", length: "INTLEN_UC" };
   const output = plainRecord(value, "RFC_METADATA_GET output");
   const failure = matchingError(output, "DD_ERRORS", "TABNAME", name);
   if (failure !== undefined) {
@@ -1057,7 +1222,7 @@ export function normalizeRfcMetadataGetStructureResult(
   for (let index = 0; index < matches.length; index += 1) {
     const row = matches[index]!;
     const path = `RFC_METADATA_GET structure ${name}[${index}]`;
-    const candidateByteLength = integer(row, "TABLENGTH_UC", path);
+    const candidateByteLength = integer(row, geometry.total, path);
     if (byteLength === undefined) byteLength = candidateByteLength;
     if (candidateByteLength !== byteLength) {
       throw new Error(`RFC_METADATA_GET structure ${name} has inconsistent lengths`);
@@ -1091,8 +1256,8 @@ export function normalizeRfcMetadataGetStructureResult(
         `RFC_METADATA_GET structure ${name}.${fieldName} requires a negotiated recursive serializer`,
       );
     }
-    const offset = integer(row, "OFFSET_UC", path);
-    const internalLength = integer(row, "INTLEN_UC", path);
+    const offset = integer(row, geometry.offset, path);
+    const internalLength = integer(row, geometry.length, path);
     const end = offset + internalLength;
     if (
       !Number.isSafeInteger(end) ||
@@ -1117,6 +1282,7 @@ export function normalizeRfcMetadataGetStructureResult(
     name,
     byteLength: byteLength!,
     fields: Object.freeze(fields),
+    ...(characterBytes === 1 ? { characterBytes } : {}),
   }), name);
   return Object.freeze({
     value: descriptor,

@@ -1,3 +1,4 @@
+import { rfcTextCodecForCodePage } from "../protocol/text-codec.js";
 import { randomUUID } from "node:crypto";
 import { arch, platform, release } from "node:os";
 import { types as nodeUtilTypes } from "node:util";
@@ -615,7 +616,9 @@ function applicationConnectionInfo(
     kernelRel: "",
     cpicConvId: "",
     progName: "open-rfc",
-    partnerBytesPerChar: "2",
+    partnerBytesPerChar: String(
+      rfcTextCodecForCodePage(info.peerCodePage)?.characterBytes ?? 2,
+    ),
     partnerSystemCodepage: info.peerCodePage,
     partnerIP: gatewayHost,
     partnerIPv6: "",

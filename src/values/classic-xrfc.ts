@@ -1,6 +1,7 @@
-import type {
-  RfcStructureDefinition,
-  RfcStructureField,
+import {
+  structureCharacterBytes,
+  type RfcStructureDefinition,
+  type RfcStructureField,
 } from "../metadata/rfc-structure-definition.js";
 import {
   DEFAULT_MAX_CPIC_FIELD_CHAIN_LENGTH,
@@ -12,6 +13,7 @@ import {
   snapshotUint8Array,
 } from "../protocol/bytes.js";
 import {
+  classicFieldCharacterLength,
   classicStructureHasDynamicFields,
   validateClassicStructureCodec,
 } from "./classic-structure.js";
@@ -231,13 +233,6 @@ export function escapedClassicXrfcXmlByteLength(
   return byteLength;
 }
 
-function characterCapacity(field: RfcStructureField, path: string): number {
-  if ((field.internalLength & 1) !== 0) {
-    throw new Error(`${path} Unicode character width must be even`);
-  }
-  return field.internalLength / 2;
-}
-
 function normalizeDefinition(
   definition: RfcStructureDefinition,
 ): RfcStructureDefinition {
@@ -381,7 +376,11 @@ function planCell(
         throw new TypeError(`${path} expects a string`);
       }
       assertUnicodeScalarText(value, path);
-      const capacity = characterCapacity(field, path);
+      const capacity = classicFieldCharacterLength(
+        field,
+        structureCharacterBytes(definition),
+        path,
+      );
       if (value.length > capacity) {
         throw new RangeError(`${path} does not fit CHAR(${capacity})`);
       }
@@ -389,7 +388,11 @@ function planCell(
       break;
     }
     case "N": {
-      const capacity = characterCapacity(field, path);
+      const capacity = classicFieldCharacterLength(
+        field,
+        structureCharacterBytes(definition),
+        path,
+      );
       const maximumPlannedBytes = Math.min(
         limits.maxCellBytes,
         limits.maxRowBytes,
@@ -815,14 +818,22 @@ function decodeCell(
     }
     case "C": {
       assertUnicodeScalarText(value, path);
-      const capacity = characterCapacity(field, path);
+      const capacity = classicFieldCharacterLength(
+        field,
+        structureCharacterBytes(definition),
+        path,
+      );
       if (value.length > capacity) {
         throw new RangeError(`${path} does not fit CHAR(${capacity})`);
       }
       return value;
     }
     case "N": {
-      const capacity = characterCapacity(field, path);
+      const capacity = classicFieldCharacterLength(
+        field,
+        structureCharacterBytes(definition),
+        path,
+      );
       if (!/^\d*$/u.test(value) || value.length > capacity) {
         throw new Error(`${path} contains a non-canonical NUM value`);
       }

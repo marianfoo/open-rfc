@@ -56,7 +56,9 @@ application qualification work, not as an implied project guarantee.
 Message-server, SAProuter, Connectivity SOCKS5/TCP, WebSocket RFC, Cloud
 Connector RFC proxy and principal propagation, SNC, and X.509 are not part of
 the current beta support contract. Their presence in source or offline tests
-does not make them supported.
+does not make them supported. Single-byte
+[non-Unicode partners](routes.md#non-unicode-partners-preview) are a preview
+too.
 
 MYSAPSSO2 ticket authentication is also an implemented preview. The complete
 parameter-to-CPIC path is covered by offline and scripted-socket tests, but no
