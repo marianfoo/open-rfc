@@ -120,7 +120,7 @@ test("resolves every physical creation independently with bounded pre-call failo
     password: ["message", "password"].join("-"),
     language: "E",
     sysnr: "01",
-    cpicStreaming: "disabled",
+    cpicStreaming: "enabled",
   });
 
   const second = selectedSession(await factory.open(
@@ -170,7 +170,7 @@ test("projects a ticket through message-server selection without a password", as
     ticket: "AjQxMDM=",
     language: "E",
     sysnr: "00",
-    cpicStreaming: "disabled",
+    cpicStreaming: "enabled",
   });
 });
 
@@ -372,4 +372,34 @@ test("aggregates bounded retry history and stops after cancellation", async () =
     },
   );
   assert.equal(attempts, 2);
+});
+
+test("passes a streaming opt-out on to the selected application server", async () => {
+  const source = plan();
+  assert.equal(source.route.kind, "message-server");
+  const connections: object[] = [];
+  const optedOut = {
+    ...source,
+    route: { ...source.route, cpicStreaming: "disabled" as const },
+  } as typeof source;
+  const factory = createMessageServerDirectSessionFactory({
+    plan: optedOut,
+    directSessionFactory: {
+      async open(connection) {
+        connections.push(connection);
+        return Object.freeze({}) as DirectCpicSession;
+      },
+    },
+    async resolveGroup() { return TARGET_00; },
+  });
+  const owner = messageServerOwnerConnection(optedOut);
+  await factory.open(owner, {
+    lane: "application",
+    signal: new AbortController().signal,
+  });
+  assert.equal(owner.cpicStreaming, "disabled");
+  assert.equal(
+    (connections[0] as { readonly cpicStreaming: string }).cpicStreaming,
+    "disabled",
+  );
 });

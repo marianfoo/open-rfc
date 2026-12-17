@@ -139,7 +139,7 @@ closed.
 | `gwhost` | Optional gateway TCP host while `ashost` remains the CPIC application-server identity. |
 | `gwserv` / `port` | Optional gateway service or TCP port. Default is `33NN` from `sysnr`; `gwserv` also accepts `sapgwNN`. |
 | `lang` | Optional case-sensitive SAP key (`E`, `1`, `a`) or case-insensitive ISO code (`EN`, `ZH`, `AF`); defaults to `E`. Logon currently supports ASCII letters and digits only. |
-| `cpic_streaming` | Optional `"disabled"` (default) or explicitly enabled `"enabled"`. |
+| `cpic_streaming` | Optional `"enabled"` (default) or `"disabled"`. |
 | `saprouter` | Implemented preview. The scoped first beta does not support this route even when the syntax validates and a connection succeeds. |
 
 ### BTP Connectivity SOCKS5 (unsupported preview)
@@ -155,14 +155,11 @@ These fields select only a direct explicit-user route. The caller owns OAuth tok
 acquisition and refresh. The low-level SOCKS5 transport is internal and is not
 exported from the package root.
 
-`cpic_streaming: "enabled"` is an advanced, target-specific opt-in, not a
-workaround for a rejected large request. The default `"disabled"` path is the
-public starting point. Use `"enabled"` only when the exact release record and
-target documentation explicitly support streaming for the selected partner;
-otherwise keep it disabled and use compact requests. With streaming disabled,
-a request over 28,000 application bytes is rejected before anything is sent
-with an `RFCError` whose `key` is `RFC_SERIALIZATION_FAILURE` and whose message
-names that limit.
+A request over 28,000 application bytes is sent as a CPIC stream, as with
+`node-rfc`. Smaller requests are sent as one record and do not depend on
+`cpic_streaming`. Set `cpic_streaming: "disabled"` for a partner that does not
+accept streams; larger requests then fail before anything is sent. The error key is
+`RFC_SERIALIZATION_FAILURE` and the message names the limit.
 
 With streaming enabled, one request can carry up to 256 MiB of application data,
 the same as one reply. This is a client-side memory bound; larger requests are
@@ -178,6 +175,7 @@ rejected before anything is sent.
 | `client` | Required SAP client. |
 | `user`, `passwd` | Required together for password logon to the selected application server. |
 | `user`, `mysapsso2` | Preview alternative ticket logon; `passwd` must be absent. |
+| `cpic_streaming` | Optional `"enabled"` (default) or `"disabled"`, for the selected application server. |
 | `msserv` | Optional TCP service or port. Without it, the resolver uses `sapms<SID>`. |
 | `lang` | Optional case-sensitive SAP key (`E`, `1`, `a`) or case-insensitive ISO code (`EN`, `ZH`, `AF`); defaults to `E`. Logon currently supports ASCII letters and digits only. |
 
