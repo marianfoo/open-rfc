@@ -17,6 +17,13 @@ that surface is released.
   so unsupported RFC-proxy requests fail closed instead of silently selecting a
   direct connection.
 
+## [0.2.7](https://github.com/marianfoo/open-rfc/compare/v0.2.6...v0.2.7) (2026-12-17)
+
+
+### Bug Fixes
+
+* integrate RFC interoperability fixes and guard cross-feature behavior ([#82](https://github.com/marianfoo/open-rfc/issues/82)) ([5a44684](https://github.com/marianfoo/open-rfc/commit/5a446845d5ac06df38b94d036f68f1a744a9cc95))
+
 ## [0.2.6](https://github.com/marianfoo/open-rfc/compare/v0.2.5...v0.2.6) (2026-11-20)
 
 
