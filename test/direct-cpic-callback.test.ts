@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { DirectCpicSession } from "../src/client/direct-cpic-session.js";
+import { RFCError } from "../src/client/rfc-errors.js";
+import { projectNodeRfcPublicError } from
+  "../src/compat/node-rfc-client.js";
 import type { RfcFunctionInterface } from
   "../src/metadata/rfc-function-interface.js";
 import {
@@ -115,7 +118,7 @@ test("services multiple DESTINATION BACK callbacks before the outer response", a
   await session.close();
 });
 
-test("fails closed when a business call receives an unconfigured callback", async (t) => {
+test("reports an unregistered callback as RFC_NOT_FOUND like the SDK", async (t) => {
   const peer = await ScriptedRfcPeer.start([{
     replies: [{
       kind: "callbacks",
@@ -137,7 +140,16 @@ test("fails closed when a business call receives an unconfigured callback", asyn
   });
   await assert.rejects(
     session.invokeClassicWithMetadata(OUTER_METADATA, {}, new Map()),
-    /RFC_INVALID_PROTOCOL/u,
+    (error: unknown) => {
+      const shown = projectNodeRfcPublicError(error);
+      assert.ok(shown instanceof RFCError);
+      assert.equal(shown.name, "RfcLibError");
+      assert.equal(shown.group, 5);
+      assert.equal(shown.code, 17);
+      assert.equal(shown.key, "RFC_NOT_FOUND");
+      assert.equal(shown.message, "Function STFC_CONNECTION not found");
+      return true;
+    },
   );
   assert.equal(session.state, "closed");
 });
