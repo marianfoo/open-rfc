@@ -28,12 +28,12 @@ const LOGOUT_REQUEST = Buffer.from(
 );
 
 const GROUP_REQUEST = Buffer.from(
-  "2a2a4d4553534147452a2a0004004d53475f53455256455200000000000000000000000000000000000000000000000000000000000000000000000000000000000002012d20202020202020202020202020202020202020202020202020202020202020202020202020202000002c000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000d5246435f47524f5550000000000000000000000000000000000000000000000000000000000000000100000000340000",
+  "2a2a4d4553534147452a2a0004004d53475f53455256455200000000000000000000000000000000000000000000000000000000000000000000000000000000000002012d202020202020202020202020202020202020202020202020202020202020202020202020202020000044000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000a5246435f47524f5550000000000000000000000000000000000000000000000000000000000000000100000000000000",
   "hex",
 );
 
 const GROUP_RESPONSE = Buffer.from(
-  "2a2a4d4553534147452a2a0004002d20202020202020202020202020202020202020202020202020202020202020202020202020202000000000000000000000000003014d53475f53455256455200000000000000000000000000000000000000000000000000000000000000002c000103000000000000000000000000000000000000000000000000000000000000000000000000000000000000000d5246435f47524f555000000000000000000000000000000000000000000000000000000000000000010000000c8000106170702e6578616d706c652e7465737420",
+  "2a2a4d4553534147452a2a0004002d20202020202020202020202020202020202020202020202020202020202020202020202020202000000000000000000000000003014d53475f534552564552000000000000000000000000000000000000000000000000000000000000000044000103000000000000000000000000000000000000000000000000000000000000000000000000000000000000000a5246435f47524f555000000000000000000000000000000000000000000000000000000000000000010000000c8000106170702e6578616d706c652e7465737420",
   "hex",
 );
 
@@ -173,7 +173,7 @@ test("rejects every pinned type, opcode, version, charset, and echo mismatch", (
   }
 });
 
-test("enforces dispatcher-port, hostname, trailer, and total-length bounds", () => {
+test("enforces dispatcher-port, hostname, and total-length bounds", () => {
   const invalidPort = Buffer.from(GROUP_RESPONSE);
   invalidPort.writeUInt16BE(0, DISPATCHER_PORT_OFFSET);
   const unreachableGatewayBlock = Buffer.from(GROUP_RESPONSE);
@@ -181,17 +181,11 @@ test("enforces dispatcher-port, hostname, trailer, and total-length bounds", () 
   const longHost = Buffer.from(GROUP_RESPONSE);
   longHost.writeUInt16BE(0xffff, 114 + 90);
   const invalidHost = mutated(GROUP_RESPONSE, 114 + 92, 0);
-  const invalidTrailer = mutated(
-    GROUP_RESPONSE,
-    GROUP_RESPONSE.byteLength - 1,
-    0,
-  );
   for (const payload of [
     invalidPort,
     unreachableGatewayBlock,
     longHost,
     invalidHost,
-    invalidTrailer,
     GROUP_RESPONSE.subarray(0, GROUP_RESPONSE.byteLength - 1),
     Buffer.concat([GROUP_RESPONSE, Buffer.from([0])]),
   ]) {
@@ -207,4 +201,41 @@ test("does not accept a response for a different requested group", () => {
     () => decodeMessageServerRfcGroupResponse(GROUP_RESPONSE, "OTHER"),
     (error: unknown) => isProtocolError(error, "MS_PROTOCOL_ERROR"),
   );
+});
+
+test("sends property 10 for every group name, as the NW RFC SDK does", () => {
+  for (const group of ["SPACE", "PUBLIC", "A", "G".repeat(40)]) {
+    const request = encodeMessageServerRfcGroupRequest(group);
+    assert.equal(request[110], 0x44);
+    assert.equal(request.readUInt32BE(114 + 40), 10);
+    assert.equal(
+      request.subarray(114 + 44, 114 + 84).toString("latin1"),
+      group.padEnd(40, "\0"),
+    );
+    const response = Buffer.from(GROUP_RESPONSE);
+    Buffer.from(group.padEnd(40, "\0"), "latin1").copy(response, 114 + 44);
+    assert.equal(
+      decodeMessageServerRfcGroupResponse(response, group).dispatcherPort,
+      3200,
+    );
+  }
+  // A property other than the one requested is not an answer to the request.
+  const otherProperty = Buffer.from(GROUP_RESPONSE);
+  otherProperty.writeUInt32BE(13, 114 + 40);
+  assert.throws(
+    () => decodeMessageServerRfcGroupResponse(otherProperty, GROUP),
+    (error: unknown) => isProtocolError(error, "MS_PROTOCOL_ERROR"),
+  );
+});
+
+test("accepts any value in the last byte of a group reply", () => {
+  for (const trailer of [0x00, 0x20, 0xff]) {
+    assert.equal(
+      decodeMessageServerRfcGroupResponse(
+        mutated(GROUP_RESPONSE, GROUP_RESPONSE.byteLength - 1, trailer),
+        GROUP,
+      ).applicationServerHost,
+      "app.example.test",
+    );
+  }
 });

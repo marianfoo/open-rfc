@@ -8,7 +8,10 @@ const MESSAGE_EYECATCHER = Buffer.from("**MESSAGE**\0", "ascii");
 const MESSAGE_VERSION = 4;
 const NAME_FIELD_LENGTH = 40;
 const MESSAGE_SERVER_NAME = "MSG_SERVER";
-const RFC_GROUP_OPCODE = 0x2c;
+// The NW RFC SDK looks up a logon group with this opcode (MS_GET_PROPERTY)
+// and property 10. A message server answers opcode 0x2c with opcode error 4.
+const RFC_GROUP_OPCODE = 0x44;
+const RFC_GROUP_PROPERTY = 10;
 const RFC_GROUP_OPCODE_VERSION = 1;
 const RFC_GROUP_REPLY_CHARSET = 3;
 const RFC_GROUP_MAX_BYTES = 40;
@@ -16,8 +19,6 @@ const RFC_GROUP_MAX_HOST_BYTES = 255;
 /** Distance between the sapdpNN and sapgwNN service blocks, and their width. */
 const PORT_BLOCK_STRIDE = 100;
 const MAX_TCP_PORT = 0xffff;
-// Logon-group selector opcode used by the lgtst RFC-group exchange.
-const RFC_LOGON_SELECTOR = 0x34;
 
 export type MessageServerProtocolErrorCode =
   | "MS_OPCODE_REJECTED"
@@ -303,7 +304,7 @@ export function encodeMessageServerRfcGroupRequest(group: string): Buffer {
   writer.writeUInt8(RFC_GROUP_OPCODE_VERSION, "opcodeVersion");
   writer.writeUInt8(0, "opcodeCharset");
   writer.writeBytes(allZero(40), "requestPrefix");
-  writer.writeUInt32BE(encodedGroup.byteLength + 4, "groupBlockLength");
+  writer.writeUInt32BE(RFC_GROUP_PROPERTY, "property");
   writer.writeBytes(encodedGroup, "group");
   writer.writeBytes(
     allZero(RFC_GROUP_MAX_BYTES - encodedGroup.byteLength),
@@ -312,7 +313,7 @@ export function encodeMessageServerRfcGroupRequest(group: string): Buffer {
   writer.writeUInt8(1, "resultVersion");
   writer.writeUInt8(0, "resultReserved");
   writer.writeUInt16BE(0, "resultStatus");
-  writer.writeUInt16BE(RFC_LOGON_SELECTOR, "logonSelector");
+  writer.writeUInt16BE(0, "dispatcherPort");
   writer.writeUInt16BE(0, "hostLength");
   return writer.finish();
 }
@@ -326,11 +327,11 @@ function decodeGroupEcho(
     allZero(40),
     "RFC-group response prefix",
   );
-  const blockLength = reader.readUInt32BE("groupBlockLength");
-  if (blockLength !== expectedGroup.byteLength + 4) {
+  const property = reader.readUInt32BE("property");
+  if (property !== RFC_GROUP_PROPERTY) {
     throw new MessageServerProtocolError(
       "MS_PROTOCOL_ERROR",
-      "message-server RFC-group block length does not match the request",
+      "message-server RFC-group property does not match the request",
     );
   }
   equalBytes(
@@ -431,7 +432,8 @@ export function decodeMessageServerRfcGroupResponse(
         "message-server returned a non-ASCII or empty RFC-group hostname",
       );
     }
-    exactByte(reader.readUInt8("trailer"), 0x20, "RFC-group response trailer");
+    // The last byte has no meaning: message servers send 0x00 or 0x20.
+    reader.readUInt8("trailer");
     reader.finish();
 
     const systemNumber = (dispatcherPort % PORT_BLOCK_STRIDE)
