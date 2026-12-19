@@ -59,7 +59,13 @@ export type ScriptedRegularRfcReply =
       readonly fragmentByteLength: number;
     }
   | { readonly kind: "close" }
-  | { readonly kind: "silence" };
+  | { readonly kind: "silence" }
+  | {
+      /** Answer only after `delayMs`, as a long-running function module does. */
+      readonly kind: "delayed";
+      readonly delayMs: number;
+      readonly reply: ScriptedRfcDataReply;
+    };
 
 export interface ScriptedRfcGeneration {
   /** Gateway indices may be reused after a physical generation closes. */
@@ -242,6 +248,14 @@ export class ScriptedRfcPeer {
       return;
     }
     if (reply.kind === "silence") return;
+    if (reply.kind === "delayed") {
+      setTimeout(() => {
+        if (!socket.destroyed && socket.writable) {
+          this.#sendDataReply(socket, state, reply.reply);
+        }
+      }, reply.delayMs);
+      return;
+    }
     if (reply.kind === "fragments") {
       const data = Buffer.from(reply.data);
       for (let at = 0; at < data.byteLength; at += reply.fragmentByteLength) {

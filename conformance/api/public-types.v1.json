@@ -52,8 +52,8 @@
     },
     {
       "path": "dist/src/client/direct-cpic-session.d.ts",
-      "bytes": 10120,
-      "sha256": "c77381b293df53bb11769e6bb25714a11f9e49716f398b87cc35a1c481067dc3"
+      "bytes": 10946,
+      "sha256": "b3532842fe379b1b2e281b89b1b5b645ceb1873ce1018065b5777faac7ea5523"
     },
     {
       "path": "dist/src/client/rfc-errors.d.ts",
@@ -107,8 +107,8 @@
     },
     {
       "path": "dist/src/compat/node-rfc-client.d.ts",
-      "bytes": 6711,
-      "sha256": "1c3a2c0320f29488a028b5abbd1ae77390be58b5e165f522ecaffa7121df8bcf"
+      "bytes": 6699,
+      "sha256": "e9f915910bb78b64201efdb81be2e106899ae1a58c67d34c88128a4efd82dac4"
     },
     {
       "path": "dist/src/compat/node-rfc-library.d.ts",
@@ -162,8 +162,8 @@
     },
     {
       "path": "dist/src/destination/direct-destination-owner.d.ts",
-      "bytes": 10715,
-      "sha256": "58ed9e2ea58ebb172e97e53faf317e5f5d0203760d470959307622d652dbd0ba"
+      "bytes": 10972,
+      "sha256": "f5339ef08f1330c2a528c46c3d4793c29852250168acbd1892b3177dbc73080a"
     },
     {
       "path": "dist/src/destination/runtime.d.ts",
@@ -411,5 +411,5 @@
       "sha256": "3f7281a9719647b7faeb0c15cd021310eb4ddec4269c379380813dd129db7859"
     }
   ],
-  "aggregateSha256": "afed13b39f4a42300047f15dcef50bea7ecb9970af7773a21b5485451dde3518"
+  "aggregateSha256": "1c14508ae84a974d23da2020c4a290ae483c66cd8b7c6cacdb63a376f3fe4457"
 }
