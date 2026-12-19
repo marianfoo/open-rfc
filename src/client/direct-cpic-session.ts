@@ -167,6 +167,15 @@ export interface DirectCpicSessionOptions {
   readonly localAddress?: string;
   readonly connectTimeoutMs?: number;
   readonly operationTimeoutMs?: number;
+  /**
+   * Longest wait, in milliseconds, for the partner's reply to an application
+   * function call once its request is written. The reply only arrives when the
+   * ABAP function module returns, so this bounds the server's run time, not the
+   * network. `0` waits without a limit, as the NW RFC SDK does; callers bound
+   * the call with their abort signal instead. Defaults to `operationTimeoutMs`.
+   * Logon, ping, reset, and metadata exchanges keep `operationTimeoutMs`.
+   */
+  readonly callResponseTimeoutMs?: number;
   readonly signal?: AbortSignal;
   /**
    * Connect one fresh physical NI stream. Pool owners use this to route each
@@ -662,6 +671,15 @@ function validateSessionOptions(options: DirectCpicSessionOptions): void {
       throw new RangeError("operationTimeoutMs must be an integer in 0..2147483647");
     }
   }
+  if (options.callResponseTimeoutMs !== undefined) {
+    if (
+      !Number.isSafeInteger(options.callResponseTimeoutMs) ||
+      options.callResponseTimeoutMs < 0 ||
+      options.callResponseTimeoutMs > 0x7fff_ffff
+    ) {
+      throw new RangeError("callResponseTimeoutMs must be an integer in 0..2147483647");
+    }
+  }
   if (
     options.recursiveSerializerDecisionProvider !== undefined &&
     typeof options.recursiveSerializerDecisionProvider !== "function"
@@ -696,6 +714,7 @@ function snapshotSessionOptions(
     localAddress: options.localAddress,
     connectTimeoutMs: options.connectTimeoutMs,
     operationTimeoutMs: options.operationTimeoutMs,
+    callResponseTimeoutMs: options.callResponseTimeoutMs,
     signal: options.signal,
     transportFactory: options.transportFactory,
     cpicStreaming: options.cpicStreaming,
@@ -712,6 +731,7 @@ export class DirectCpicSession {
   readonly #transport: NiSocketTransport;
   readonly #setup = new AppcClientSetupStateMachine();
   readonly #operationTimeoutMs: number;
+  readonly #callResponseTimeoutMs: number;
   readonly #localAddress: string;
   readonly #destination: string;
   readonly #programName: string;
@@ -738,6 +758,7 @@ export class DirectCpicSession {
     text: RfcTextCodec,
     localAddress: string,
     operationTimeoutMs: number,
+    callResponseTimeoutMs: number,
     conversationId: Buffer,
     connectionIndex: number,
     setup: AppcClientSetupStateMachine,
@@ -752,6 +773,7 @@ export class DirectCpicSession {
     this.textCodec = text;
     this.#localAddress = localAddress;
     this.#operationTimeoutMs = operationTimeoutMs;
+    this.#callResponseTimeoutMs = callResponseTimeoutMs;
     this.#conversationId = Buffer.from(conversationId);
     this.#connectionIndex = connectionIndex;
     this.#setup = setup;
@@ -972,6 +994,7 @@ export class DirectCpicSession {
         text,
         localAddress,
         operationTimeoutMs,
+        sessionOptions.callResponseTimeoutMs ?? operationTimeoutMs,
         conversationId,
         connectionIndex,
         setup,
@@ -1399,6 +1422,7 @@ export class DirectCpicSession {
       ),
       signal,
       true,
+      true,
     );
     const decoded = await this.#decodeRegularResponse(response);
     return this.#decodeApplicationResult(() =>
@@ -1499,7 +1523,7 @@ export class DirectCpicSession {
     } catch (cause) {
       throw new DirectCpicPreWireError(cause);
     }
-    const response = await this.exchange(request, signal, true);
+    const response = await this.exchange(request, signal, true, true);
     const decoded = await this.#decodeRegularResponse(response);
     return this.#decodeApplicationResult(() =>
       decodeOwnedClassicRfcInvocationResult(
@@ -1698,12 +1722,24 @@ export class DirectCpicSession {
     return definition;
   }
 
+  /**
+   * `applicationCall` marks the request of an application function call: its
+   * reply waits for the ABAP function module to return, so it is bounded by
+   * `callResponseTimeoutMs` instead of the protocol `operationTimeoutMs`.
+   */
   async exchange(
     data: Uint8Array,
     signal?: AbortSignal,
     allowCallbacks = false,
+    applicationCall = false,
   ): Promise<Buffer> {
-    return this.#exchange(data, signal, undefined, allowCallbacks);
+    return this.#exchange(
+      data,
+      signal,
+      undefined,
+      allowCallbacks,
+      applicationCall ? this.#callResponseTimeoutMs : this.#operationTimeoutMs,
+    );
   }
 
   #planOutgoingRequest(data: Uint8Array): readonly AppcOutgoingDataFragment[] {
@@ -1764,6 +1800,7 @@ export class DirectCpicSession {
     signal?: AbortSignal,
     owner?: symbol,
     allowCallbacks = false,
+    responseTimeoutMs = this.#operationTimeoutMs,
   ): Promise<Buffer> {
     if (this.#closed) throw new Error("direct CPIC session is closed");
     this.#assertExchangeAvailable(owner);
@@ -1806,7 +1843,7 @@ export class DirectCpicSession {
       let callbackCount = 0;
       for (;;) {
         const payload = await this.#transport.receive({
-          timeoutMs: this.#operationTimeoutMs,
+          timeoutMs: responseTimeoutMs,
           signal,
         });
         const disposition = this.#setup.received(payload);

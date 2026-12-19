@@ -119,6 +119,12 @@ export interface DirectDestinationSessionOptions {
   readonly localAddress?: string;
   readonly connectTimeoutMs?: number;
   readonly operationTimeoutMs?: number;
+  /**
+   * Longest wait for the reply to an application function call; `0` waits
+   * without a limit. Defaults to `operationTimeoutMs`. See
+   * `DirectCpicSessionOptions.callResponseTimeoutMs`.
+   */
+  readonly callResponseTimeoutMs?: number;
   readonly transportFactory?: DirectCpicTransportFactory;
   readonly recursiveSerializerDecisionProvider?: RecursiveSerializerDecisionProvider;
   readonly callbacks?: RfcCallbackHandlers;
@@ -232,6 +238,7 @@ interface CanonicalSessionOptions {
   readonly localAddress?: string;
   readonly connectTimeoutMs: number;
   readonly operationTimeoutMs: number;
+  readonly callResponseTimeoutMs: number;
   readonly transportFactory?: DirectCpicTransportFactory;
   readonly recursiveSerializerDecisionProvider?: RecursiveSerializerDecisionProvider;
   readonly callbacks?: RfcCallbackHandlers;
@@ -556,6 +563,7 @@ function snapshotSessionOptions(
   const localAddress = input?.localAddress;
   const connectTimeoutMs = input?.connectTimeoutMs ?? 10_000;
   const operationTimeoutMs = input?.operationTimeoutMs ?? 30_000;
+  const callResponseTimeoutMs = input?.callResponseTimeoutMs ?? operationTimeoutMs;
   const transportFactory = input?.transportFactory;
   const recursiveSerializerDecisionProvider =
     input?.recursiveSerializerDecisionProvider;
@@ -597,6 +605,9 @@ function snapshotSessionOptions(
       operationTimeoutMs,
       "session operationTimeoutMs",
     ),
+    callResponseTimeoutMs: callResponseTimeoutMs === 0
+      ? 0
+      : finiteTimeout(callResponseTimeoutMs, "session callResponseTimeoutMs"),
     ...(transportFactory === undefined ? {} : { transportFactory }),
     ...(recursiveSerializerDecisionProvider === undefined
       ? {}
@@ -703,6 +714,7 @@ function createProductionSessionFactory(
         localAddress: options.localAddress,
         connectTimeoutMs: options.connectTimeoutMs,
         operationTimeoutMs: options.operationTimeoutMs,
+        callResponseTimeoutMs: options.callResponseTimeoutMs,
         transportFactory: options.transportFactory,
         signal: context.signal,
         cpicStreaming: connection.cpicStreaming,

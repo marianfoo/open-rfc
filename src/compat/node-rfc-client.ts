@@ -502,16 +502,21 @@ export function snapshotRfcClientOptions(
   return Object.freeze(snapshot);
 }
 
+/**
+ * node-rfc waits for a function module to return without a time limit: the NW
+ * RFC SDK has no receive timeout. Only the caller's `timeout` options, applied
+ * by `Client.call()` as an abort, end a long call early.
+ */
+const NODE_RFC_CALL_RESPONSE_TIMEOUT_MS = 0;
+
 /** Internal composition shared by archived Client and Pool owner creation. */
 export function directSessionOptionsFromRfcClientOptions(
   options: RfcClientOptions | undefined,
-): DirectDestinationSessionOptions | undefined {
+): DirectDestinationSessionOptions {
   const recursiveSerializerPolicy = options?.recursiveSerializerPolicy;
   const callbacks = options?.callbacks;
-  if (recursiveSerializerPolicy === undefined && callbacks === undefined) {
-    return undefined;
-  }
   return Object.freeze({
+    callResponseTimeoutMs: NODE_RFC_CALL_RESPONSE_TIMEOUT_MS,
     ...(callbacks === undefined ? {} : { callbacks }),
     ...(recursiveSerializerPolicy === undefined
       ? {}

@@ -63,7 +63,7 @@ return them from a diagnostics endpoint.
 
 | Option | Meaning |
 |---|---|
-| `clientOptions.timeout` | Default call timeout in **seconds**. Must be finite and greater than zero. If omitted, the classic facade installs no per-call timer; set a finite value for deployed use. |
+| `clientOptions.timeout` | Default call timeout in **seconds**. Must be finite and greater than zero. If omitted, the classic facade installs no per-call timer and, like node-rfc, waits for the function module to return however long it runs; set a finite value for deployed use. |
 | `callOptions.timeout` | Per-call timeout in **seconds**; overrides the client default. Its clock includes time waiting behind an earlier serialized client operation. |
 | `callOptions.notRequested` | Unique non-empty output parameter names that SAP should not return. This changes backend `IS REQUESTED` behavior; it is not only local filtering. |
 | `clientOptions.bcd` | BCD/DECF output projection: `"string"` (default), `"number"`, or a converter function receiving canonical decimal text. |
