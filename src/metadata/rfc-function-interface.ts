@@ -24,7 +24,9 @@ const FUNCTION_INTERFACE_OUTPUTS = [
 
 export interface RfcFunctionInterface {
   readonly name: string;
+  /** False also for a release whose metadata function predates basXML. */
   readonly remoteBasxmlSupported: boolean;
+  /** Empty when the partner's release does not report it. */
   readonly remoteCall: string;
   readonly updateTask: boolean;
   readonly parameters: readonly RfcFunintParameter[];
@@ -95,7 +97,12 @@ export function decodeRfcFunctionInterfaceResult(
   const resumableExceptions = result.tables.find(
     (table) => table.name === "RESUMABLE_EXCEPTIONS",
   );
-  if (resumableExceptions === undefined) {
+  // On SAP_BASIS 7.00 the function itself has no other output than PARAMS, so
+  // all the requested ones are missing together. That release has neither
+  // basXML nor resumable exceptions. A reply that lacks only some is malformed.
+  const onlyParams = resumableExceptions === undefined &&
+    result.scalars.length === 0 && result.tables.length === 1;
+  if (resumableExceptions === undefined && !onlyParams) {
     throw new Error(
       "RFC_GET_FUNCTION_INTERFACE response lacks RESUMABLE_EXCEPTIONS table",
     );
@@ -129,23 +136,23 @@ export function decodeRfcFunctionInterfaceResult(
     .map((parameter) => parameter.parameterName);
   return Object.freeze({
     name: functionName,
-    remoteBasxmlSupported: flag(
+    remoteBasxmlSupported: !onlyParams && flag(
       requiredScalar(result.scalars, "REMOTE_BASXML_SUPPORTED"),
       "REMOTE_BASXML_SUPPORTED",
       text,
     ),
-    remoteCall: decodeAbapChar(
+    remoteCall: onlyParams ? "" : decodeAbapChar(
       requiredScalar(result.scalars, "REMOTE_CALL"),
       1,
       text,
     ),
-    updateTask: flag(
+    updateTask: !onlyParams && flag(
       requiredScalar(result.scalars, "UPDATE_TASK"),
       "UPDATE_TASK",
       text,
     ),
     parameters: Object.freeze(parameters),
     exceptions: Object.freeze(exceptions),
-    resumableExceptionRowCount: resumableExceptions.rows.length,
+    resumableExceptionRowCount: resumableExceptions?.rows.length ?? 0,
   });
 }

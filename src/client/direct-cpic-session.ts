@@ -84,6 +84,13 @@ import {
   decodeDdIfFieldInfoGetResult,
   detectDdIfTableTypeRowName,
 } from "../metadata/ddif-fieldinfo.js";
+import {
+  buildRfcGetNametabRequest,
+  classicFunctionMetadataOutput,
+  loadClassicRecursiveMetadataOutput,
+  loadClassicStructureMetadataOutput,
+  type ClassicMetadataLookups,
+} from "../metadata/classic-metadata-get.js";
 import { RecursiveMetadataError } from "../metadata/recursive-metadata.js";
 import type { RecursiveMetadataGraph } from "../metadata/recursive-metadata.js";
 import { createRecursiveMetadataParameterIndex } from
@@ -725,6 +732,8 @@ export class DirectCpicSession {
   #compoundOperationOwner: symbol | undefined;
   #closed = false;
   #authenticated = false;
+  /** The accepted logon had no 0x0420 call status, so replies have none. */
+  #omitsCallStatus = false;
   #cpicSessionId: Buffer | undefined;
   /** The partner's text encoding, fixed by the gateway handshake. */
   private readonly textCodec: RfcTextCodec;
@@ -1105,6 +1114,7 @@ export class DirectCpicSession {
       }
       this.#cpicSessionId = Buffer.from(cpicSessionId);
       this.#authenticated = true;
+      this.#omitsCallStatus = decoded.omitsCallStatus === true;
       directCpicSessionLanguages.set(this, language);
       return Object.freeze({
         negotiatedProtocolVersion: decoded.negotiatedProtocolVersion,
@@ -1200,6 +1210,46 @@ export class DirectCpicSession {
   }
 
   /**
+   * The DDIC lookups of SAP_BASIS 7.00, which has no RFC_METADATA_GET. Calling
+   * that function there ends the session, so it is never tried.
+   */
+  #classicMetadataLookups(
+    language: string,
+    signal: AbortSignal | undefined,
+  ): ClassicMetadataLookups {
+    const lookup = async (
+      request: Buffer,
+    ): Promise<DecodedCpicFunctionResultFields["fields"] | undefined> => {
+      const response = await this.exchange(request, signal);
+      try {
+        return (await this.#decodeRegularResponse(response)).fields;
+      } catch (error) {
+        // A declared exception such as NOT_FOUND leaves the session usable.
+        if (
+          error instanceof RfcCoreError &&
+          error.failure.category === RfcFailureCategory.AbapException &&
+          error.failure.disposition === RfcConnectionDisposition.Reusable
+        ) {
+          return undefined;
+        }
+        throw error;
+      }
+    };
+    return Object.freeze({
+      text: this.textCodec,
+      fieldInfo: (typeName: string, characterBytes: 1 | 2) =>
+        lookup(buildDdIfFieldInfoGetRequest(
+          typeName,
+          language,
+          this.textCodec,
+          characterBytes,
+        )),
+      nametab: (typeName: string) =>
+        lookup(buildRfcGetNametabRequest(typeName, this.textCodec)),
+    });
+  }
+
+  /**
    * Load one function descriptor through SAP Note 1456826's bounded classic
    * RFC_METADATA_GET form. The destination repository owns cross-session
    * caching and capability fallback; this session method performs one call.
@@ -1229,6 +1279,14 @@ export class DirectCpicSession {
     if (!this.#authenticated || this.#cpicSessionId === undefined) {
       throw new Error(
         "direct CPIC session must be authenticated before optimized metadata lookup",
+      );
+    }
+    if (this.#omitsCallStatus) {
+      const metadata = await this.getFunctionInterface(functionName, signal);
+      return normalizeRfcMetadataGetFunctionResult(
+        functionName,
+        classicFunctionMetadataOutput(metadata),
+        this.textCodec.characterBytes,
       );
     }
     const invocation = createRfcMetadataGetFunctionInvocation(
@@ -1261,6 +1319,17 @@ export class DirectCpicSession {
     if (!this.#authenticated || this.#cpicSessionId === undefined) {
       throw new Error(
         "direct CPIC session must be authenticated before recursive metadata lookup",
+      );
+    }
+    if (this.#omitsCallStatus) {
+      const metadata = await this.getFunctionInterface(functionName, signal);
+      return normalizeRfcMetadataGetRecursiveFunctionResult(
+        functionName,
+        await loadClassicRecursiveMetadataOutput(
+          metadata,
+          this.#classicMetadataLookups(language, signal),
+        ),
+        this.textCodec.characterBytes,
       );
     }
     const invocation = createRfcMetadataGetFunctionInvocation(
@@ -1585,6 +1654,16 @@ export class DirectCpicSession {
         "direct CPIC session must be authenticated before optimized structure metadata lookup",
       );
     }
+    if (this.#omitsCallStatus) {
+      return normalizeRfcMetadataGetStructureResult(
+        structureName,
+        await loadClassicStructureMetadataOutput(
+          structureName,
+          this.#classicMetadataLookups(language, signal),
+        ),
+        this.textCodec.characterBytes,
+      );
+    }
     const invocation = createRfcMetadataGetStructureInvocation(
       structureName,
       language,
@@ -1621,6 +1700,23 @@ export class DirectCpicSession {
       functionNames,
       structureNames,
     );
+    if (this.#omitsCallStatus) {
+      // SAP_BASIS 7.00 cannot tell whether an object changed. Report every one
+      // as unknown, so that the repository loads it again.
+      const unknown = { EXCEPTION: "NOT_FOUND", EXCEPTION_TEXT: "" };
+      return normalizeRfcMetadataGetTimestamps(
+        invocation.functionNames,
+        invocation.structureNames,
+        {
+          FUNCTION_TIMESTAMPS: [],
+          DDIC_TIMESTAMPS: [],
+          FUNC_ERRORS: invocation.functionNames.map((FUNCNAME) =>
+            ({ FUNCNAME, ...unknown })),
+          DD_ERRORS: invocation.structureNames.map((TABNAME) =>
+            ({ TABNAME, FIELDNAME: "", ...unknown })),
+        },
+      );
+    }
     const bootstrap = rfcMetadataGetTimestampBootstrap(
       this.textCodec.characterBytes,
     );
@@ -1982,12 +2078,13 @@ export class DirectCpicSession {
     // override otherwise-reusable RFC envelope outcomes.
     const terminalTransport = this.#setup.state === "closed";
     let decoded: DecodedCpicFunctionResultFields;
+    const decode = kind === "reset"
+      ? decodeCpicResetServerContextResultFields
+      : kind === "sessionRefresh"
+        ? decodeCpicSessionRefreshResultFields
+        : decodeCpicFunctionResultFields;
     try {
-      decoded = kind === "reset"
-        ? decodeCpicResetServerContextResultFields(response, this.textCodec)
-        : kind === "sessionRefresh"
-          ? decodeCpicSessionRefreshResultFields(response, this.textCodec)
-          : decodeCpicFunctionResultFields(response, this.textCodec);
+      decoded = decode(response, this.textCodec, this.#omitsCallStatus);
     } catch (cause) {
       const failure = createRfcFailure({
         category: RfcFailureCategory.MalformedProtocol,

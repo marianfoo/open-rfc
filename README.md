@@ -247,7 +247,7 @@ npm record identify the released source and package.
   decision; basXML-required calls remain unsupported.
 - Single-byte non-Unicode partners are an implemented preview for classic
   calls. The gateway's code page decides it; no parameter is needed. Only SAP
-  code page 1100 (ISO 8859-1) has been tried against a live system. See
+  code page 1100 (ISO 8859-1) has been tried against live systems. See
   [Non-Unicode partners](docs_page/routes.md#non-unicode-partners-preview).
 - SNC, other SSO mechanisms, X.509, double-byte non-Unicode and MDMP partners,
   big-endian Unicode (code page 4102), registered server mode, Throughput, tRFC, qRFC, bgRFC, basXML, compression, and complete NW RFC

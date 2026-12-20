@@ -93,11 +93,16 @@ function sapLanguage(value: string): string {
   return value;
 }
 
-/** Build the Note 460089 classic DDIC lookup without prior dynamic metadata. */
+/**
+ * Build the Note 460089 classic DDIC lookup without prior dynamic metadata.
+ * `geometryCharacterBytes` asks for offsets in another character width than
+ * the connection's own.
+ */
 export function buildDdIfFieldInfoGetRequest(
   structureName: string,
   language = "E",
   text: RfcTextCodec = UNICODE_TEXT_CODEC,
+  geometryCharacterBytes: 1 | 2 = text.characterBytes,
 ): Buffer {
   const name = metadataName(structureName, "structureName");
   const langu = sapLanguage(language);
@@ -111,7 +116,7 @@ export function buildDdIfFieldInfoGetRequest(
       { name: "ALL_TYPES", value: encodeAbapChar("X", 1, text) },
       // DDIF's default follows backend/runtime context. Always request the
       // geometry used on this connection.
-      { name: "UCLEN", value: Buffer.of(text.characterBytes) },
+      { name: "UCLEN", value: Buffer.of(geometryCharacterBytes) },
     ],
   });
 }

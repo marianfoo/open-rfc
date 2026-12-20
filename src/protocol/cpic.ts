@@ -184,6 +184,11 @@ export interface DecodedCpicInitialLogonResponse {
   readonly status?: number;
   /** Present only for an error-class response the backend explained. */
   readonly rejection?: DecodedCpicInitialLogonRejection;
+  /**
+   * Set when an accepted logon came from a partner that does not send the
+   * 0x0420 call status (SAP_BASIS 7.00). Its later replies omit it as well.
+   */
+  readonly omitsCallStatus?: true;
   readonly negotiatedProtocolVersion: number;
   readonly fields: ReadonlyArray<{
     readonly tag: number;
@@ -900,6 +905,50 @@ const INITIAL_CPIC_SINGLE_BYTE_GRAMMAR:
     ...INITIAL_CPIC_RICH_RFCPING_RESPONSE_GRAMMAR,
   ]);
 
+/**
+ * The preamble of a SAP_BASIS 7.00 partner with one-byte characters. The
+ * partner host follows the release fields, and the session identifier replaces
+ * the program, user, client and language. Accepted and rejected logons share it.
+ */
+const INITIAL_CPIC_SINGLE_BYTE_700_PREAMBLE_GRAMMAR:
+  readonly InitialCpicGrammarCoordinate[] = Object.freeze([
+    { tag: CpicTag.ProtocolVersion, byteLength: 4 },
+    { tag: CpicTag.Capabilities, byteLength: 11 },
+    { tag: CpicTag.LogonStatus, byteLength: 1, optional: true },
+    { tag: CpicTag.SystemCodePage, byteLength: 4 },
+    {
+      tag: CpicTag.ClientAddress,
+      maxByteLength: INITIAL_CPIC_MAX_TEXT_COORDINATE_BYTE_LENGTH,
+      optional: true,
+    },
+    {
+      tag: CpicTag.PartnerSystem,
+      maxByteLength: INITIAL_CPIC_MAX_TEXT_COORDINATE_BYTE_LENGTH,
+    },
+    { tag: CpicTag.ConnectionType, byteLength: 1 },
+    { tag: CpicTag.KernelRelease, byteLength: 4 },
+    { tag: CpicTag.KernelPatch, byteLength: 4 },
+    {
+      tag: CpicTag.PartnerHost,
+      maxByteLength: INITIAL_CPIC_MAX_TEXT_COORDINATE_BYTE_LENGTH,
+    },
+    {
+      tag: CpicTag.Destination,
+      maxByteLength: INITIAL_CPIC_MAX_TEXT_COORDINATE_BYTE_LENGTH,
+      optional: true,
+    },
+    { tag: CpicTag.Session, byteLength: 16 },
+  ]);
+
+/** The accepted 7.00 logon; its embedded reply has no 0x0420 call status. */
+const INITIAL_CPIC_SINGLE_BYTE_700_GRAMMAR:
+  readonly InitialCpicGrammarCoordinate[] = Object.freeze([
+    ...INITIAL_CPIC_SINGLE_BYTE_700_PREAMBLE_GRAMMAR,
+    ...INITIAL_CPIC_RICH_RFCPING_RESPONSE_GRAMMAR.filter(({ tag }) =>
+      tag !== CpicTag.Unresolved0420
+    ),
+  ]);
+
 interface InitialCpicGrammarMatch {
   /** Coordinates consumed before the embedded response opens. */
   readonly preambleFieldCount: number;
@@ -929,10 +978,11 @@ function matchesInitialCpicGrammarCoordinate(
 
 function matchInitialCpicErrorPreamble(
   fields: readonly DecodedCpicField[],
+  grammar = INITIAL_CPIC_ERROR_PREAMBLE_GRAMMAR,
 ): InitialCpicErrorPreambleMatch | null {
   let fieldIndex = 0;
   const allowedTags: number[] = [];
-  for (const coordinate of INITIAL_CPIC_ERROR_PREAMBLE_GRAMMAR) {
+  for (const coordinate of grammar) {
     const field = fields[fieldIndex];
     if (
       field !== undefined &&
@@ -1049,6 +1099,7 @@ function decodeRichInitialCpicRfcPingResponse(
   protocol: DecodedCpicField,
   grammar: readonly InitialCpicGrammarCoordinate[],
   text: RfcTextCodec,
+  omitsCallStatus = false,
 ): DecodedCpicInitialLogonResponse {
   const endFields = fields.filter((field) => field.tag === CpicTag.End);
   if (
@@ -1080,8 +1131,9 @@ function decodeRichInitialCpicRfcPingResponse(
     (field) => field.tag === CpicTag.Unresolved0420,
   );
   if (
-    callStatuses.length !== 1 ||
-    callStatuses[0]!.value.byteLength !== 4
+    !omitsCallStatus &&
+    (callStatuses.length !== 1 ||
+      callStatuses[0]!.value.byteLength !== 4)
   ) {
     failInitialCpicLogonStructure(
       "malformed-call-status",
@@ -1128,7 +1180,7 @@ function decodeRichInitialCpicRfcPingResponse(
       fields: structuralFields,
     };
   }
-  if (callStatuses[0]!.value.readUInt32BE(0) !== 0) {
+  if (!omitsCallStatus && callStatuses[0]!.value.readUInt32BE(0) !== 0) {
     failInitialCpicLogonStructure(
       "nonzero-call-status",
       "initial CPIC RFCPING composite response has nonzero call status",
@@ -1140,6 +1192,7 @@ function decodeRichInitialCpicRfcPingResponse(
     fields.slice(grammarMatch.preambleFieldCount + 1),
     grammarMatch.embeddedAllowedTags,
     text,
+    omitsCallStatus,
   );
   if (!embedded.success) {
     failInitialCpicLogonStructure(
@@ -1151,6 +1204,7 @@ function decodeRichInitialCpicRfcPingResponse(
   return {
     success: true,
     status,
+    ...(omitsCallStatus ? { omitsCallStatus } : {}),
     negotiatedProtocolVersion: Buffer.from(protocol.value).readUInt32BE(0),
     fields: structuralFields,
   };
@@ -1432,12 +1486,21 @@ export function decodeCpicInitialLogonResponse(
           "initial CPIC logon response lacks its protocol version",
         );
       }
+      // Only the complete 7.00 shape selects the variant without a call
+      // status. A reply of a later release that lost its status still fails.
+      const omitsCallStatus = matchInitialCpicRichGrammar(
+        decoded.fields,
+        INITIAL_CPIC_SINGLE_BYTE_700_GRAMMAR,
+      ) !== null;
       const result = decodeRichInitialCpicRfcPingResponse(
         decoded.fields,
         structuralFields,
         protocol,
-        INITIAL_CPIC_SINGLE_BYTE_GRAMMAR,
+        omitsCallStatus
+          ? INITIAL_CPIC_SINGLE_BYTE_700_GRAMMAR
+          : INITIAL_CPIC_SINGLE_BYTE_GRAMMAR,
         text,
+        omitsCallStatus,
       );
       const systemCodePage = decoded.fields.find(
         (field) => field.tag === CpicTag.SystemCodePage,
@@ -1455,7 +1518,13 @@ export function decodeCpicInitialLogonResponse(
     }
   }
   if (isErrorResponse) {
-    const preamble = matchInitialCpicErrorPreamble(decoded.fields);
+    const preamble = matchInitialCpicErrorPreamble(decoded.fields) ??
+      (text.characterBytes === 1
+        ? matchInitialCpicErrorPreamble(
+            decoded.fields,
+            INITIAL_CPIC_SINGLE_BYTE_700_PREAMBLE_GRAMMAR,
+          )
+        : null);
     if (
       preamble === null ||
       decoded.fields.length <= preamble.fieldCount + 1
@@ -1956,6 +2025,7 @@ function decodeCpicFunctionResponseEnvelope(
   packet: Uint8Array,
   additionalAllowedTags: readonly number[] = [],
   text: RfcTextCodec = UNICODE_TEXT_CODEC,
+  allowOmittedSuccessControl = false,
 ): DecodedCpicFunctionResultFields {
   // Kernel 9.16 can prepend one framed 0x0527 control. Its payload is opaque;
   // the regular prefix and the entire remaining envelope are still required.
@@ -1990,6 +2060,7 @@ function decodeCpicFunctionResponseEnvelope(
     decoded.fields,
     additionalAllowedTags,
     text,
+    allowOmittedSuccessControl,
   );
 }
 
@@ -1997,8 +2068,10 @@ function decodeCpicFunctionResponseFields(
   fields: readonly DecodedCpicField[],
   additionalAllowedTags: readonly number[] = [],
   text: RfcTextCodec = UNICODE_TEXT_CODEC,
+  allowOmittedSuccessControl = false,
 ): DecodedCpicFunctionResultFields {
   const envelope = decodeRfcErrorEnvelope(fields, {
+    allowOmittedSuccessControl,
     // The outer CPIC decoder already enforces this count and the 256 MiB chain
     // bound. Keep large metadata/table responses usable while the error/control
     // subset retains its much tighter independent limits.
@@ -2031,11 +2104,12 @@ function decodeCpicFunctionResponseFields(
 export function decodeCpicFunctionResultFields(
   data: Uint8Array,
   text: RfcTextCodec = UNICODE_TEXT_CODEC,
+  allowOmittedSuccessControl = false,
 ): DecodedCpicFunctionResultFields {
   return decodeCpicFunctionResponseEnvelope(data, [
     CpicTag.XRfcParameter,
     CpicTag.XRfcData,
-  ], text);
+  ], text, allowOmittedSuccessControl);
 }
 
 /**
@@ -2049,10 +2123,11 @@ export function decodeCpicFunctionResultFields(
 export function decodeCpicResetServerContextResultFields(
   data: Uint8Array,
   text: RfcTextCodec = UNICODE_TEXT_CODEC,
+  allowOmittedSuccessControl = false,
 ): DecodedCpicFunctionResultFields {
   const decoded = decodeCpicFunctionResponseEnvelope(data, [
     CpicTag.RfcServerResetDone,
-  ], text);
+  ], text, allowOmittedSuccessControl);
   const resetDone = decoded.fields.filter(
     (field) => field.tag === CpicTag.RfcServerResetDone,
   );
@@ -2104,6 +2179,7 @@ const MAX_SESSION_REFRESH_PREAMBLE_BYTES = 16 * 1024;
 export function decodeCpicSessionRefreshResultFields(
   data: Uint8Array,
   text: RfcTextCodec = UNICODE_TEXT_CODEC,
+  allowOmittedSuccessControl = false,
 ): DecodedCpicFunctionResultFields {
   const view = intrinsicUint8ArrayView(
     data,
@@ -2159,7 +2235,14 @@ export function decodeCpicSessionRefreshResultFields(
   const seen = new Set<number>();
   for (let index = 0; index < responseStartIndex; index += 1) {
     const field = decoded.fields[index]!;
-    if (!SESSION_REFRESH_PREAMBLE_TAGS.has(field.tag) || seen.has(field.tag)) {
+    // SAP_BASIS 7.00, recognized by its missing call status, repeats the
+    // session identifier here as it does in the logon preamble.
+    const sessionIdentifier = allowOmittedSuccessControl &&
+      field.tag === CpicTag.Session && field.value.byteLength === 16;
+    if (
+      (!SESSION_REFRESH_PREAMBLE_TAGS.has(field.tag) && !sessionIdentifier) ||
+      seen.has(field.tag)
+    ) {
       throw new Error(
         "CPIC session-refresh preamble contains an unknown or duplicate field",
       );
@@ -2192,7 +2275,12 @@ export function decodeCpicSessionRefreshResultFields(
     throw new Error("CPIC session-refresh preamble has a nonzero status");
   }
   const responseFields = decoded.fields.slice(responseStartIndex + 1);
-  return decodeCpicFunctionResponseFields(responseFields, [], text);
+  return decodeCpicFunctionResponseFields(
+    responseFields,
+    [],
+    text,
+    allowOmittedSuccessControl,
+  );
 }
 
 /** Decode structural outcome and status from a regular Unicode RFC response. */

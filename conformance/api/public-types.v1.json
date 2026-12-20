@@ -43,7 +43,7 @@
     "sha256": "3ced4556246b40fe4de22316ab1da7b6ae65ea0183a6a1d62e59fe08d293a041"
   },
   "subpathExportManifests": [],
-  "declarationCount": 73,
+  "declarationCount": 74,
   "declarations": [
     {
       "path": "dist/src/client/classic-invocation.d.ts",
@@ -191,9 +191,14 @@
       "sha256": "a6f12565f53f2e9ba1df12ecdf414a809ffa5a3eca282dc4dd58548839efd558"
     },
     {
+      "path": "dist/src/metadata/classic-metadata-get.d.ts",
+      "bytes": 1979,
+      "sha256": "d31486c6e18d4624e375570f87f93389477a244d39fcd727e8a3b76d66c4bc3e"
+    },
+    {
       "path": "dist/src/metadata/ddif-fieldinfo.d.ts",
-      "bytes": 1251,
-      "sha256": "a5da516262d130df9c443f0dd05622255530badab8b4bb62fe0f49976b6295ab"
+      "bytes": 1389,
+      "sha256": "fffddec2048cd6fcedc6195680eef78dbe8897b5d67f1c8e886c8d83b33d9a81"
     },
     {
       "path": "dist/src/metadata/immutable-map.d.ts",
@@ -222,8 +227,8 @@
     },
     {
       "path": "dist/src/metadata/rfc-function-interface.d.ts",
-      "bytes": 940,
-      "sha256": "c314b66dcb3541484932052bb3063bf2f14917ad874c5cfaf5f7d9b3a90af45a"
+      "bytes": 1081,
+      "sha256": "717c0c5a4779a291f5d9d0f706da6ed9494443720d231206478d3b6ca072d6dd"
     },
     {
       "path": "dist/src/metadata/rfc-metadata-get.d.ts",
@@ -257,8 +262,8 @@
     },
     {
       "path": "dist/src/protocol/cpic.d.ts",
-      "bytes": 10538,
-      "sha256": "f8cad4867f862650a3913df993d82fdd675c67644586cbb319775c19aac2029c"
+      "bytes": 10861,
+      "sha256": "c62aff5e8f3ddae3380d342c3e371e4eb2f0653d0e8c02eb8bcf1d58556ef28d"
     },
     {
       "path": "dist/src/protocol/fast-serializer.d.ts",
@@ -302,8 +307,8 @@
     },
     {
       "path": "dist/src/protocol/rfc-error-envelope.d.ts",
-      "bytes": 4915,
-      "sha256": "d160c82c33f354727553ec2461bbdf1b81aefe298e6d7e54def93aeb1ef07df6"
+      "bytes": 5314,
+      "sha256": "8f933a98c504a6e4dd926ded21ac6557ac64a16fa6f10245d66c81b96b0d792b"
     },
     {
       "path": "dist/src/protocol/rfcpro.d.ts",
@@ -411,5 +416,5 @@
       "sha256": "3f7281a9719647b7faeb0c15cd021310eb4ddec4269c379380813dd129db7859"
     }
   ],
-  "aggregateSha256": "afed13b39f4a42300047f15dcef50bea7ecb9970af7773a21b5485451dde3518"
+  "aggregateSha256": "0d0d055b50136a6724b0f7d21935e0e0f28f41054b322c5266b73b970fa975b8"
 }
