@@ -4,7 +4,8 @@ import type { RfcTextCodec } from "./text-codec.js";
  * Error-related RFCPRO identifiers used in classic RFC response envelopes.
  *
  * Identifier 0x0420 deliberately remains unresolved: the only form observed in
- * successful responses is a single four-byte zero.
+ * successful responses is a single four-byte zero. SAP_BASIS 7.00 partners do
+ * not send it at all; see `allowOmittedSuccessControl`.
  */
 export enum RfcErrorTag {
   ExceptionKey = 0x0401,
@@ -138,6 +139,7 @@ export interface RfcErrorEnvelope {
   readonly outcome: RfcErrorEnvelopeOutcome;
   readonly successControl:
     | "zeroControl"
+    | "omittedControl"
     | "notApplicable";
   readonly facts: RfcRemoteErrorFacts;
 }
@@ -158,6 +160,12 @@ export interface RfcErrorEnvelopeDecodeOptions {
   readonly maxFieldCount?: number;
   /** Additional state-specific data tags accepted but not interpreted here. */
   readonly additionalAllowedTags?: readonly number[];
+  /**
+   * Accept a reply without error facts and without the 0x0420 control as
+   * successful. Set only for a partner whose accepted logon omitted it too.
+   * A control that is present must still be the single four-byte zero.
+   */
+  readonly allowOmittedSuccessControl?: boolean;
 }
 
 export type RfcErrorEnvelopeReasonCode =
@@ -671,6 +679,12 @@ export function decodeRfcErrorEnvelope(
       "RFC_ERROR_ENVELOPE_AMBIGUOUS_FACTS",
       "RFCPRO response contains secondary error facts without a discriminator",
     );
+  } else if (
+    options.allowOmittedSuccessControl === true &&
+    unresolved0420.length === 0
+  ) {
+    outcome = "success";
+    successControl = "omittedControl";
   } else {
     const control = unresolved0420[0];
     if (

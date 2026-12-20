@@ -40,7 +40,7 @@ open-rfc selects the matching text encoding. There is nothing to configure.
 | Partner | Code pages | Status |
 |---|---|---|
 | Unicode, little-endian | 4103 | Supported |
-| Non-Unicode, Western European (ISO 8859-1) | 1100 | Preview; tried on one live kernel 7.22 system |
+| Non-Unicode, Western European (ISO 8859-1) | 1100 | Preview; tried on live SAP_BASIS 7.00 (kernel 7.00) and 7.02 (kernel 7.22) systems |
 | Non-Unicode, other single-byte | 1160, 1401, 1404, 1500, 1504, 1610, 1614, 1700, 1704, 1800, 1804, 1900, 1904, 8600, 8604, 8700, 8704 | Preview; character tables tested offline only |
 | Non-Unicode, double-byte (for example Japanese, Chinese, Korean) | 8000, 8300, 8400, 8500 and others | Rejected before logon |
 | Unicode, big-endian | 4102 | Rejected before logon |
@@ -63,6 +63,10 @@ On a non-Unicode partner:
   `connectionInfo.partnerCodepage` and `connectionInfo.partnerBytesPerChar`.
 - Requests above 28,000 bytes use CPIC streaming by default, as on any
   direct route. Large replies need no setting.
+- SAP_BASIS 7.00 is recognized by its logon reply. It has no
+  `RFC_METADATA_GET`, so functions with nested types use
+  `DDIF_FIELDINFO_GET` and `RFC_GET_NAMETAB` instead. The first call of such a
+  function needs several lookups. A Unicode 7.00 system has not been tried.
 
 ## Message-server parameters (unsupported preview)
 

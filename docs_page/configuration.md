@@ -157,7 +157,9 @@ Separate these capabilities when the deployment permits it:
 - the optimized metadata branch through `RFC_METADATA_GET` and
   `RFC_METADATA_GET_TIMESTAMP` when recursive repository lookup is selected;
 - the classic flat-metadata branch through `RFC_GET_FUNCTION_INTERFACE` and
-  `DDIF_FIELDINFO_GET` for each supported application RFM;
+  `DDIF_FIELDINFO_GET` for each supported application RFM. SAP_BASIS 7.00 has
+  no `RFC_METADATA_GET`; there, nested types use this branch plus
+  `RFC_GET_NAMETAB`;
 - execution of each exact read-only or business RFM, such as the
   `STFC_CONNECTION` smoke example;
 - `RFC_PING` when the application calls `ping()`, enables pooled checkout
